@@ -21,7 +21,16 @@ export default defineConfig({
   webServer: process.env.PLAYWRIGHT_BASE_URL
     ? undefined
     : {
+        // E2E admin password: pw used by the upload-rejection test. In CI
+        // the workflow sets ADMIN_PASSWORD to match; locally reuseExistingServer
+        // may attach to a dev server started with different env — export
+        // ADMIN_PASSWORD=e2e-test-password npm run dev, or let the config
+        // build+start its own server (default when port 3000 is free).
         command: "npm run build && npm run start",
+        env: {
+          ADMIN_PASSWORD: process.env.ADMIN_PASSWORD ?? "e2e-test-password",
+          SESSION_SECRET: process.env.SESSION_SECRET ?? "e2e-test-session-secret-not-for-production",
+        },
         url: "http://127.0.0.1:3000",
         reuseExistingServer: !process.env.CI,
         timeout: 180_000,

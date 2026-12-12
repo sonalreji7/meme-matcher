@@ -15,8 +15,17 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run lint
+      # Lint warnings fail the build (Step 16 hardening).
+      - run: npm run lint -- --max-warnings=0
       - run: npm run typecheck
       - run: npm test
       - run: npm run validate-pack
       - run: npm run build
+      # E2E: headless Chromium, fake camera, CI-only admin password.
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+        env:
+          CI: "true"
+          ADMIN_PASSWORD: e2e-test-password
+          SESSION_SECRET: e2e-test-session-secret-not-for-production

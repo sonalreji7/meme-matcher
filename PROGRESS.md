@@ -170,3 +170,29 @@ Source of truth with `project.md`. Append 3–6 lines after each step (PROJECT �
   template), then Step 17 stall rehearsal kit, then Release 2: Step 18
   Blob driver, 19 deploy docs, 20 share/QR, 21 play counts, 22 credits,
   23 device matrix.
+
+## Batch 6 — Steps 16–17 (2026-12-12)
+- Step 16: e2e suite green 6/6 locally (happy path to ready, denied camera,
+  offline reload via SW, wrong-password login, oversized-upload rejection,
+  Space-to-start). Fixed the wrong-password selector (scoped to
+  `p[role='alert']` — Next's route announcer is also role=alert). CI now
+  installs Chromium, runs e2e headless with the e2e env injected, and fails
+  on lint warnings (`--max-warnings=0`). Added `.github/pull_request_template.md`
+  with the PROJECT.md §13 quality-gate checklist.
+- Step 17: `docs/stall-runbook.md` (hardware checklist, kiosk start,
+  symptom→fix table, live meme-adding, printable troubleshooting card,
+  15-min pre-fest rehearsal). `scripts/backup-pack.mjs` +
+  `scripts/restore-pack.mjs` written and smoke-tested round-trip (9 files,
+  pack validates after restore). `backups/` + pre-restore dirs gitignored.
+  Tagged v1.0.0 — Release 1 (stall laptop) complete.
+
+## How to test (Batch 6)
+- `npm run test:e2e` → 6 passed (Playwright builds+starts its own server;
+  make sure port 3000 is free first — a stale dev server makes it attach
+  with the wrong ADMIN_PASSWORD and the upload test fails at login).
+- `node scripts/backup-pack.mjs` then `node scripts/restore-pack.mjs <dir>`
+  → pack validates; rehearse this in the 15-min pre-fest checklist.
+
+## Next
+- Release 2: Step 18 Blob driver (+ migration, mocked-SDK tests, no deploy),
+  19 deploy docs, 20 share/QR, 21 play counts, 22 credits, 23 device matrix.

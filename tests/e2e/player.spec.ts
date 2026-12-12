@@ -70,7 +70,45 @@ test.describe("player", () => {
     await expect(page.getByRole("heading", { name: /admin/i })).toBeVisible();
     await page.getByLabel(/password/i).fill("definitely-wrong-password");
     await page.getByRole("button", { name: /sign in/i }).click();
-    await expect(page.getByRole("alert")).toContainText(/wrong password/i);
+    // Scoped to <p> — Next's hidden route announcer is also role="alert".
+    await expect(page.locator("p[role='alert']")).toContainText(/wrong password/i);
+    await context.close();
+  });
+
+  test("admin upload rejects an oversized file (server re-validation)", async ({ browser }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    // Sign in via the API (cookie lands in this context).
+    const login = await page.request.post("/api/admin/login", {
+      data: { password: process.env.E2E_ADMIN_PASSWORD ?? "e2e-test-password" },
+    });
+    expect(login.ok()).toBeTruthy();
+
+    // 200 KB of zeros named .jpg: exceeds the 150 KB cap. The server
+    // sniffs before trusting extensions, so either size or MIME rejection
+    // proves re-validation happened (§9).
+    const meme = {
+      id: "e2e-oversized",
+      title: "Oversized",
+      film: "Test Film",
+      caption: "too big",
+      tags: [],
+      enabled: true,
+      image: { src: "e2e-oversized.jpg", width: 10, height: 10 },
+      audio: { src: "e2e-oversized.mp3", durationMs: 1000 },
+      signature: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    };
+    const res = await page.request.post("/api/admin/upload", {
+      multipart: {
+        image: { name: "e2e-oversized.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(200_000) },
+        audio: { name: "e2e-oversized.mp3", mimeType: "audio/mpeg", buffer: Buffer.alloc(1024) },
+        meme: JSON.stringify(meme),
+      },
+    });
+    expect(res.status()).toBe(400);
+    const body = (await res.json()) as { error?: string; issues?: string[] };
+    expect(body.error).toBe("validation_failed");
+    expect(body.issues?.some((i) => /too_large|mime/.test(i))).toBeTruthy();
     await context.close();
   });
 
