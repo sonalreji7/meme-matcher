@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "packId": "sample",
-  "name": "Sample (placeholder — real pack arrives in Step 6)",
-  "updatedAt": "2026-12-12T00:00:00.000Z",
+  "name": "Sample placeholder pack",
+  "updatedAt": "2026-12-12T10:06:44.970Z",
   "featureNames": [
     "browDown",
     "browInnerUp",
@@ -19,5 +19,146 @@
     "noseSneer",
     "mouthPress"
   ],
-  "memes": []
+  "memes": [
+    {
+      "id": "shocked",
+      "title": "Shocked (placeholder)",
+      "film": "Placeholder Film",
+      "caption": "What?! (placeholder line)",
+      "tags": [
+        "shocked"
+      ],
+      "enabled": true,
+      "image": {
+        "src": "shocked.png",
+        "width": 600,
+        "height": 600
+      },
+      "audio": {
+        "src": "shocked.wav",
+        "durationMs": 600
+      },
+      "signature": [
+        0,
+        0.9,
+        0.8,
+        0,
+        0,
+        0.95,
+        0.85,
+        0,
+        0,
+        0,
+        0.5,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "laughing",
+      "title": "Laughing (placeholder)",
+      "film": "Placeholder Film",
+      "caption": "Ha ha ha! (placeholder line)",
+      "tags": [
+        "laughing"
+      ],
+      "enabled": true,
+      "image": {
+        "src": "laughing.png",
+        "width": 600,
+        "height": 600
+      },
+      "audio": {
+        "src": "laughing.wav",
+        "durationMs": 600
+      },
+      "signature": [
+        0,
+        0,
+        0,
+        0,
+        0.6,
+        0,
+        0.4,
+        0.95,
+        0,
+        0,
+        0,
+        0.3,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "angry",
+      "title": "Angry (placeholder)",
+      "film": "Placeholder Film",
+      "caption": "Enough! (placeholder line)",
+      "tags": [
+        "angry"
+      ],
+      "enabled": true,
+      "image": {
+        "src": "angry.png",
+        "width": 600,
+        "height": 600
+      },
+      "audio": {
+        "src": "angry.wav",
+        "durationMs": 600
+      },
+      "signature": [
+        0.95,
+        0,
+        0,
+        0,
+        0.5,
+        0,
+        0,
+        0,
+        0.7,
+        0,
+        0,
+        0,
+        0.4,
+        0.6
+      ]
+    },
+    {
+      "id": "sad",
+      "title": "Sad (placeholder)",
+      "film": "Placeholder Film",
+      "caption": "Oh no… (placeholder line)",
+      "tags": [
+        "sad"
+      ],
+      "enabled": true,
+      "image": {
+        "src": "sad.png",
+        "width": 600,
+        "height": 600
+      },
+      "audio": {
+        "src": "sad.wav",
+        "durationMs": 600
+      },
+      "signature": [
+        0,
+        0.85,
+        0,
+        0,
+        0,
+        0.2,
+        0,
+        0,
+        0.8,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ]
 }

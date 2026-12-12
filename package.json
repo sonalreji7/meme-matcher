@@ -15,7 +15,9 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "format": "prettier --write .",
-    "validate-pack": "tsx scripts/validate-pack.ts"
+    "validate-pack": "tsx scripts/validate-pack.ts",
+    "fetch-mediapipe": "node scripts/fetch-mediapipe.mjs",
+    "make-placeholder-pack": "tsx scripts/make-placeholder-pack.ts"
   },
   "dependencies": {
     "next": "16.5.1",
