@@ -8,30 +8,15 @@ import type { NextConfig } from "next";
  * - connect-src 'self': self-hosted model/Wasm/pack fetches; no analytics.
  * - img-src/media-src 'self' blob: data:: local meme media + previews.
  * - No third-party scripts anywhere; no microphone/geolocation.
- * 'unsafe-inline' is intentionally NOT used for scripts. Next injects its
- * hydration bootstrap inline in some modes — if the console shows a CSP
- * violation in production, switch script-src to a proxy-issued nonce
- * (see guides/content-security-policy.md in installed Next docs) rather
- * than widening to 'unsafe-inline'.
+ * 'unsafe-inline' is intentionally NOT used for scripts.
+ *
+ * CSP itself lives in src/proxy.ts, NOT here: pages need a per-request
+ * nonce (see the proxy header comment — a static 'self'-only CSP blocked
+ * Next's inline hydration scripts and left the Start button dead). The
+ * remaining static headers are set here for every path; the proxy adds
+ * the CSP on page routes.
  */
-const CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "worker-src 'self' blob:",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data:",
-  "media-src 'self' blob: data:",
-  "font-src 'self' data:",
-  "connect-src 'self'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-  "upgrade-insecure-requests",
-].join("; ");
-
 const SECURITY_HEADERS = [
-  { key: "Content-Security-Policy", value: CONTENT_SECURITY_POLICY },
   {
     key: "Permissions-Policy",
     value: "camera=(self), microphone=(), geolocation=(), payment=()",

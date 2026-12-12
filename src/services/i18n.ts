@@ -26,6 +26,7 @@ export interface Messages {
   attractSubtitle: string;
   mute: string;
   unmute: string;
+  cancel: string;
   retry: string;
   goAgain: string;
   matchLabel: string;

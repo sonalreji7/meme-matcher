@@ -51,6 +51,8 @@ export interface PlayerView {
   muted: boolean;
   toggleMute: () => void;
   start: () => void;
+  /** Back out of a loading screen to the intro (timeout escape hatch). */
+  cancel: () => void;
   retry: () => void;
   pack: LoadedPack | null;
   settings: Settings | null;
@@ -60,6 +62,32 @@ export interface PlayerView {
 }
 
 export const HINT_ROTATE_MS = 6000;
+
+/** Loader timeouts (the "Start does nothing" hangs): a permission prompt
+ * left unanswered, a stalled model download, or a slow pack fetch now
+ * resolves to the matching error screen instead of spinning forever. */
+export const CAMERA_TIMEOUT_MS = 15_000;
+export const MODEL_TIMEOUT_MS = 30_000;
+export const PACK_TIMEOUT_MS = 20_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const id = window.setTimeout(
+      () => reject(new Error(`${label} timed out after ${ms} ms`)),
+      ms,
+    );
+    promise.then(
+      (v) => {
+        window.clearTimeout(id);
+        resolve(v);
+      },
+      (e) => {
+        window.clearTimeout(id);
+        reject(e);
+      },
+    );
+  });
+}
 
 export function usePlayerController(kiosk: boolean): PlayerView {
   const [machine, setMachine] = useState<MachineState>(() => initialMachineState({ kiosk }));
@@ -103,6 +131,10 @@ export function usePlayerController(kiosk: boolean): PlayerView {
   const baselineSamplesRef = useRef(0);
   // Last tracked face bounds (selection hysteresis across frames/people).
   const trackedBoundsRef = useRef<NormalizedBounds | null>(null);
+  // Bumped on every start/cancel/retry: a loader that resolves after the
+  // user cancelled (or after a timeout already failed the flow) must not
+  // dispatch into a state it no longer belongs to.
+  const generationRef = useRef(0);
 
   const settings = loadedPack?.settings ?? null;
 
@@ -136,10 +168,17 @@ export function usePlayerController(kiosk: boolean): PlayerView {
   const dispatchRef = useRef<(event: PlayerEvent) => void>(() => undefined);
 
   const startCamera = useCallback(async () => {
+    const gen = generationRef.current;
     const camera = new CameraService();
     cameraRef.current = camera;
     try {
-      const handle = await camera.start();
+      const handle = await withTimeout(camera.start(), CAMERA_TIMEOUT_MS, "camera");
+      if (generationRef.current !== gen) {
+        // Cancelled (or superseded) while waiting: release the camera we
+        // just acquired and dispatch nothing.
+        handle.stop();
+        return;
+      }
       // Keep the stream alive across renders; the attach effect below puts
       // it on the <video> whenever that element is mounted (it is NOT
       // mounted during requestingCamera/loadingModel screens).
@@ -164,6 +203,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       });
       dispatchRef.current({ type: "CAMERA_OK" });
     } catch (err) {
+      if (generationRef.current !== gen) return;
       if (err instanceof CameraError) {
         if (err.kind === "denied" || err.kind === "unknown")
           dispatchRef.current({ type: "CAMERA_DENIED" });
@@ -175,19 +215,24 @@ export function usePlayerController(kiosk: boolean): PlayerView {
   }, [stopFrameLoop]);
 
   const startModel = useCallback(async () => {
+    const gen = generationRef.current;
     const face = new FaceService();
     faceRef.current = face;
     try {
-      await face.load({ preferGpu: true });
+      await withTimeout(face.load({ preferGpu: true }), MODEL_TIMEOUT_MS, "model");
+      if (generationRef.current !== gen) return;
       dispatchRef.current({ type: "MODEL_OK" });
     } catch {
+      if (generationRef.current !== gen) return;
       dispatchRef.current({ type: "MODEL_FAIL" });
     }
   }, []);
 
   const startPackLoad = useCallback(async () => {
+    const gen = generationRef.current;
     try {
-      const loaded = await loadPack();
+      const loaded = await withTimeout(loadPack(), PACK_TIMEOUT_MS, "pack");
+      if (generationRef.current !== gen) return;
       loadedPackRef.current = loaded;
       settingsRef.current = loaded.settings;
       setLoadedPack(loaded);
@@ -196,6 +241,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       );
       dispatchRef.current({ type: "PACK_OK" });
     } catch {
+      if (generationRef.current !== gen) return;
       dispatchRef.current({ type: "PACK_FAIL" });
     }
   }, [ensureAudio]);
@@ -453,13 +499,26 @@ export function usePlayerController(kiosk: boolean): PlayerView {
     void ensureAudio().unlock(); // must happen in the click gesture
     const m = machineRef.current;
     if (m.state === "boot" || m.state === "intro" || m.state === "attract") {
+      generationRef.current += 1; // fresh generation for this run's loaders
       dispatchRef.current({ type: "START" });
-      if (m.state === "boot") dispatchRef.current({ type: "START" });
+    } else {
+      // Loud, not silent: a Start click that does nothing is a bug report
+      // waiting to happen. (Expected cases: double-click while loading.)
+      console.warn(`[meme-matcher] Start ignored in state "${m.state}"`);
     }
   }, [ensureAudio]);
 
+  const cancel = useCallback(() => {
+    generationRef.current += 1; // invalidate in-flight loaders
+    cameraRef.current?.stop();
+    activeStreamRef.current = null;
+    stopFrameLoop();
+    dispatchRef.current({ type: "CANCEL" });
+  }, [stopFrameLoop]);
+
   const retry = useCallback(() => {
     void ensureAudio().unlock();
+    generationRef.current += 1;
     dispatchRef.current({ type: "RETRY" });
   }, [ensureAudio]);
 
@@ -528,6 +587,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       muted,
       toggleMute,
       start,
+      cancel,
       retry,
       pack: loadedPack,
       settings,
@@ -544,6 +604,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       muted,
       toggleMute,
       start,
+      cancel,
       retry,
       loadedPack,
       settings,

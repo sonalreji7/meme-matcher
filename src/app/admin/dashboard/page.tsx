@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Meme, Pack } from "@/core/pack-schema";
-import { FEATURE_NAMES } from "@/core/pack-schema";
+import { prepareVector, rankMemes } from "@/core/matcher";
+import { resolveSettings } from "@/core/settings";
 import { validatePackData } from "@/core/validate-pack";
 import { AudioService } from "@/services/audio";
 import { CameraService } from "@/services/camera";
@@ -381,6 +382,12 @@ export default function AdminDashboardPage() {
       return;
     }
 
+    // The REAL player pipeline (matcher v2): smooth → baseline-subtract →
+    // gain, then the blended scorer — so tuning here tunes what players
+    // actually get. (This panel briefly used raw weighted-Euclidean v1,
+    // whose distances drifted from the player.)
+    const settings = resolveSettings(pack?.settings);
+    let smoothed: ReturnType<typeof prepareVector> | null = null;
     const tick = () => {
       testRafRef.current = requestAnimationFrame(tick);
       const video = testVideoRef.current;
@@ -391,20 +398,11 @@ export default function AdminDashboardPage() {
         setNearest([]);
         return;
       }
-      // Rank enabled memes by weighted Euclidean (same core as the player).
-      const weights = pack.settings?.weights ?? Array(FEATURE_NAMES.length).fill(1);
-      const scored = pack.memes
-        .filter((m) => m.enabled !== false)
-        .map((m) => {
-          let sum = 0;
-          for (let i = 0; i < FEATURE_NAMES.length; i++) {
-            const d = (vec[i] ?? 0) - (m.signature[i] ?? 0);
-            sum += (weights[i] ?? 1) * d * d;
-          }
-          return { id: m.id, title: m.title, distance: Math.sqrt(sum) };
-        })
-        .sort((a, b) => a.distance - b.distance)
-        .slice(0, 3);
+      const prepared = prepareVector(smoothed, vec, settings);
+      smoothed = prepared;
+      const scored = rankMemes(prepared, pack.memes, settings)
+        .slice(0, 3)
+        .map((s) => ({ id: s.meme.id, title: s.meme.title, distance: s.distance }));
       setNearest(scored);
     };
     testRafRef.current = requestAnimationFrame(tick);

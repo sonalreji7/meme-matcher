@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { connection } from "next/server";
 import { Anek_Malayalam, Noto_Sans_Malayalam } from "next/font/google";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import "./globals.css";
@@ -29,7 +30,10 @@ export const metadata: Metadata = {
     "A camera game: pull a face, get matched to a Malayalam meme. Your camera stays on this device.",
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  // Opt into dynamic rendering so the proxy-issued CSP nonce can be
+  // applied to every response (guides/content-security-policy.md).
+  await connection();
   return (
     <html lang="en" className={`${anekMalayalam.variable} ${notoSansMalayalam.variable}`}>
       <body>

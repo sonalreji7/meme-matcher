@@ -128,11 +128,23 @@ export default function HomePage() {
   }
 
   if (state === "requestingCamera") {
-    return <ScreenLoading message={messages.loadingCamera} />;
+    return (
+      <ScreenLoading
+        message={messages.loadingCamera}
+        onCancel={player.cancel}
+        cancelLabel={messages.cancel}
+      />
+    );
   }
 
   if (state === "loadingModel") {
-    return <ScreenLoading message={messages.loadingModel} />;
+    return (
+      <ScreenLoading
+        message={messages.loadingModel}
+        onCancel={player.cancel}
+        cancelLabel={messages.cancel}
+      />
+    );
   }
 
   if (state === "attract") {

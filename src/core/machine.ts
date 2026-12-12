@@ -67,7 +67,9 @@ export type PlayerEvent =
   | { type: "AUDIO_ENDED" }
   | { type: "COOLDOWN_DONE" }
   | { type: "IDLE_TIMEOUT" }
-  | { type: "RETRY" };
+  | { type: "RETRY" }
+  /** User backs out of the loading screens (timeout escape hatch). */
+  | { type: "CANCEL" };
 
 export type PlayerAction =
   | { type: "requestCamera" }
@@ -151,12 +153,12 @@ export function reduce(
 
   switch (state) {
     case "boot": {
+      // One START goes straight to the camera request. (Older builds
+      // needed two STARTs — boot→intro→requestingCamera — because the
+      // intro screen rendered over 'boot'; page.tsx now renders intro
+      // for boot, so a single dispatch suffices and can't be lost.)
       if (event.type === "START") {
-        return {
-          state: "intro",
-          ctx: { ...nextCtx, currentMemeId: null, lastVector: null },
-          actions: [],
-        };
+        return go("requestingCamera", [{ type: "requestCamera" }, { type: "loadPack" }]);
       }
       return stay();
     }
@@ -173,6 +175,7 @@ export function reduce(
       if (event.type === "CAMERA_DENIED") return go("errCameraDenied");
       if (event.type === "CAMERA_MISSING") return go("errCameraMissing");
       if (event.type === "PACK_FAIL") return go("errPack");
+      if (event.type === "CANCEL") return go("intro", [{ type: "stopFrames" }]);
       return stay();
     }
 
@@ -185,6 +188,7 @@ export function reduce(
       }
       if (event.type === "MODEL_FAIL") return go("errModel");
       if (event.type === "PACK_FAIL") return go("errPack");
+      if (event.type === "CANCEL") return go("intro", [{ type: "stopFrames" }]);
       return stay();
     }
 
@@ -204,6 +208,9 @@ export function reduce(
         }
         return stay({ lastVector: null });
       }
+      // A late pack failure must not leave a settings-less game running
+      // (handleFrame would never match). Surface the pack error instead.
+      if (event.type === "PACK_FAIL") return go("errPack");
       return stay();
     }
 
@@ -234,6 +241,7 @@ export function reduce(
           actions: [{ type: "playMemeAudio", memeId: event.meme.id }],
         };
       }
+      if (event.type === "PACK_FAIL") return go("errPack");
       return stay();
     }
 

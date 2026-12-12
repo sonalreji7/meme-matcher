@@ -144,5 +144,29 @@ Source of truth with `project.md`. Append 3–6 lines after each step (PROJECT �
 - Lighthouse scores not measured in this environment (no browser); a11y
   features (focus-visible, aria-live, reduced-motion, AA tokens) are in code.
 
+- Bugfix (reported "click Start, nothing happens"): the Step 15 static
+  CSP (`script-src 'self'`) blocked Next's inline hydration scripts, so
+  the page rendered but never became interactive — the button was dead.
+  CSP now uses a per-request nonce from the proxy (`'strict-dynamic'` +
+  `'wasm-unsafe-eval'`; dev adds `'unsafe-eval'`), layout opts into
+  dynamic rendering via `connection()`. Also hardened Start: boot now
+  STARTs straight to `requestingCamera` (single dispatch), camera/model/
+  pack loaders have timeouts (15 s/30 s/20 s → matching error screens),
+  loading screens gained a Cancel button, a generation guard stops late
+  loader results dispatching after cancel, `PACK_FAIL` in ready/holding
+  surfaces `errPack`, and the dashboard test panel now uses the real
+  matcher v2 pipeline instead of legacy Euclidean.
+
+## How to test (Start fix)
+- Hard reload (Ctrl+Shift+R) http://localhost:3000, click Start → camera
+  prompt → loading → ready with TRACKING YOU box. DevTools console should
+  show no CSP violations.
+- Leave the camera prompt unanswered ~15 s → camera error screen + Retry
+  (previously: endless spinner). Cancel button on loading screens works.
+- `/admin/login` and the dashboard test panel still work (gate intact).
+
 ## Next
-- Release 1 rehearsal (Step 17) then Release 2: Step 18 Blob driver, 19 deploy docs.
+- Finish Step 16 (run e2e green, CI e2e + lint-warnings-are-errors, PR
+  template), then Step 17 stall rehearsal kit, then Release 2: Step 18
+  Blob driver, 19 deploy docs, 20 share/QR, 21 play counts, 22 credits,
+  23 device matrix.

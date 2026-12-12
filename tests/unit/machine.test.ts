@@ -18,8 +18,7 @@ function drive(events: PlayerEvent[], start: MachineState = initialMachineState(
 function toReady(kiosk = false): MachineState {
   return drive(
     [
-      { type: "START" }, // boot -> intro
-      { type: "START" }, // intro -> requestingCamera
+      { type: "START" }, // boot -> requestingCamera (single dispatch)
       { type: "CAMERA_OK" }, // -> loadingModel
       { type: "MODEL_OK" }, // -> ready
     ],
@@ -28,19 +27,33 @@ function toReady(kiosk = false): MachineState {
 }
 
 describe("machine: happy path (PROJECT §5)", () => {
-  it("boot -> intro -> requestingCamera -> loadingModel -> ready", () => {
+  it("boot -> requestingCamera -> loadingModel -> ready (one START)", () => {
     let m = initialMachineState();
     expect(m.state).toBe("boot");
     m = reduce(m, { type: "START" });
-    expect(m.state).toBe("intro");
-    m = reduce(m, { type: "START" });
     expect(m.state).toBe("requestingCamera");
     expect(m.actions.map((a) => a.type)).toContain("requestCamera");
+    expect(m.actions.map((a) => a.type)).toContain("loadPack");
     m = reduce(m, { type: "CAMERA_OK" });
     expect(m.state).toBe("loadingModel");
     m = reduce(m, { type: "MODEL_OK" });
     expect(m.state).toBe("ready");
     expect(m.actions.map((a) => a.type)).toContain("startFrames");
+  });
+
+  it("CANCEL from the loading screens returns to intro", () => {
+    const requesting = drive([{ type: "START" }]);
+    expect(reduce(requesting, { type: "CANCEL" }).state).toBe("intro");
+    const loading = toReady();
+    const loadingModel: MachineState = { ...loading, state: "loadingModel", actions: [] };
+    expect(reduce(loadingModel, { type: "CANCEL" }).state).toBe("intro");
+  });
+
+  it("PACK_FAIL in ready/holding surfaces errPack instead of being swallowed", () => {
+    expect(reduce(toReady(), { type: "PACK_FAIL" }).state).toBe("errPack");
+    const holding = reduce(toReady(), { type: "FRAME", vector: vec });
+    expect(holding.state).toBe("holding");
+    expect(reduce(holding, { type: "PACK_FAIL" }).state).toBe("errPack");
   });
 
   it("ready -> holding -> revealing -> cooldown -> ready", () => {
@@ -82,7 +95,7 @@ describe("machine: happy path (PROJECT §5)", () => {
 
 describe("machine: errors + RETRY", () => {
   it("camera denied / missing from requestingCamera", () => {
-    const requesting = drive([{ type: "START" }, { type: "START" }]);
+    const requesting = drive([{ type: "START" }]);
     expect(reduce(requesting, { type: "CAMERA_DENIED" }).state).toBe("errCameraDenied");
     expect(reduce(requesting, { type: "CAMERA_MISSING" }).state).toBe("errCameraMissing");
   });
