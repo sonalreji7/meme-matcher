@@ -1,36 +1,27 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { NextResponse } from "next/server";
+import { getPackRepository } from "@/server/storage";
 
 /**
- * GET /api/pack — serves the active pack.json (fs driver, R1).
- * Resolution order:
- *   1. $PACK_ID → data/packs/<PACK_ID>/pack.json (default "sample")
- *   2. data/packs/sample/pack.json
- * The blob driver (R2, Step 18) will sit behind the same route.
- * Media files are served by /api/media/[...path] (Step 10).
+ * GET /api/pack — public player read path (PROJECT §8).
+ * Delegates to the active storage driver (fs locally; blob on Vercel in
+ * Step 18). Media URLs in the response are pack-relative srcs; the
+ * pack-client resolves them through mediaUrl().
  */
 export async function GET() {
-  const packId = process.env.PACK_ID ?? "sample";
-  const candidates = [
-    join(process.cwd(), "data", "packs", packId, "pack.json"),
-    join(process.cwd(), "data", "packs", "sample", "pack.json"),
-  ];
-
-  for (const path of candidates) {
-    try {
-      const text = await readFile(path, "utf8");
-      const data = JSON.parse(text) as unknown;
-      return NextResponse.json(data, {
-        headers: { "Cache-Control": "no-cache" },
-      });
-    } catch {
-      // try the next candidate
+  try {
+    const repo = getPackRepository();
+    const pack = await repo.getPack();
+    if (!pack) {
+      return NextResponse.json(
+        { error: "pack_not_found", message: "No meme pack is installed on this device yet." },
+        { status: 404 },
+      );
     }
+    return NextResponse.json(pack, { headers: { "Cache-Control": "no-cache" } });
+  } catch {
+    return NextResponse.json(
+      { error: "pack_unavailable", message: "The meme library could not be read." },
+      { status: 500 },
+    );
   }
-
-  return NextResponse.json(
-    { error: "pack_not_found", message: "No meme pack is installed on this device yet." },
-    { status: 404 },
-  );
 }

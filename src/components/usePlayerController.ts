@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { initialMachineState, reduce, type MachineState, type PlayerEvent } from "@/core/machine";
-import { distance, expressiveness, pickMeme, prepareVector } from "@/core/matcher";
+import { distance, expressiveness, pickMeme, prepareVector, rankMemes } from "@/core/matcher";
 import type { FeatureVector, Meme } from "@/core/pack-schema";
 import type { Settings } from "@/core/settings";
 import { AudioService } from "@/services/audio";
@@ -41,6 +41,8 @@ export interface PlayerView {
   pack: LoadedPack | null;
   settings: Settings | null;
   liveVector: FeatureVector | null;
+  /** Nearest 3 memes for the debug overlay (admin only, Step 12). */
+  nearestDebug: Array<{ id: string; title: string; distance: number }>;
 }
 
 export const HINT_ROTATE_MS = 6000;
@@ -443,6 +445,17 @@ export function usePlayerController(kiosk: boolean): PlayerView {
 
   /* ---------------- derived view ---------------- */
 
+  const nearestDebug = useMemo<PlayerView["nearestDebug"]>(() => {
+    if (!liveVector || !loadedPack || !settings) return [];
+    return rankMemes(liveVector, loadedPack.pack.memes, settings)
+      .slice(0, 3)
+      .map((s) => ({
+        id: s.meme.id,
+        title: (s.meme as Meme).title ?? s.meme.id,
+        distance: s.distance,
+      }));
+  }, [liveVector, loadedPack, settings]);
+
   const currentMeme = useMemo<Meme | null>(() => {
     const id = machine.ctx.currentMemeId;
     if (!id || !loadedPack) return null;
@@ -466,6 +479,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       pack: loadedPack,
       settings,
       liveVector,
+      nearestDebug,
     }),
     [
       machine,
@@ -480,6 +494,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       loadedPack,
       settings,
       liveVector,
+      nearestDebug,
     ],
   );
 }

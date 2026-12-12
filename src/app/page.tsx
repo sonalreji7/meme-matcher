@@ -9,6 +9,7 @@ import { ScreenIntro } from "@/components/ScreenIntro";
 import { ScreenLoading } from "@/components/ScreenLoading";
 import { StatusLine } from "@/components/StatusLine";
 import { VideoPanel } from "@/components/VideoPanel";
+import { DebugOverlay } from "@/components/DebugOverlay";
 import { HINT_ROTATE_MS, usePlayerController } from "@/components/usePlayerController";
 import { isErrorState } from "@/core/machine";
 import { detectLocale, getMessages, type Locale } from "@/services/i18n";
@@ -28,6 +29,22 @@ export default function HomePage() {
       new URLSearchParams(window.location.search).get("kiosk") === "1",
   );
   const [hintIndex, setHintIndex] = useState(0);
+  const [debugOpen, setDebugOpen] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  // Debug overlay (Step 12): only with an admin session. Probe cheaply
+  // via a HEAD-ish GET that 401s without a session (proxy enforces it).
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/admin/pack", { method: "GET" })
+      .then((res) => {
+        if (!cancelled && res.ok) setIsAdmin(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const messages = getMessages(locale);
   const player = usePlayerController(kiosk);
@@ -50,6 +67,8 @@ export default function HomePage() {
       const onButton = target?.closest("button");
       if (e.key === "m" || e.key === "M") {
         if (!onButton || target?.tagName !== "INPUT") player.toggleMute();
+      } else if ((e.key === "d" || e.key === "D") && isAdmin) {
+        setDebugOpen((open) => !open);
       } else if (e.key === "f" || e.key === "F") {
         if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
         else void document.documentElement.requestFullscreen().catch(() => undefined);
@@ -62,7 +81,7 @@ export default function HomePage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [player, state]);
+  }, [player, state, isAdmin]);
 
   if (isErrorState(state)) {
     return <ErrorScreen state={state} messages={messages} onRetry={player.retry} />;
@@ -141,6 +160,13 @@ export default function HomePage() {
           labels={{ mute: messages.mute, unmute: messages.unmute }}
         />
       </div>
+      {isAdmin && debugOpen ? (
+        <DebugOverlay
+          vector={player.liveVector}
+          nearest={player.nearestDebug}
+          holdProgress={player.holdProgress}
+        />
+      ) : null}
     </main>
   );
 }

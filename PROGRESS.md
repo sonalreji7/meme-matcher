@@ -67,6 +67,42 @@ Source of truth with `project.md`. Append 3–6 lines after each step (PROJECT �
   Step 13; `?kiosk=1` currently only enables idle→attract + basic styling.
 - Malayalam copy is machine placeholder text — needs a native-speaker pass.
 
+- Step 10 (storage + auth): `PackRepository` + fs driver (atomic writes,
+  updatedAt bump, sample seeded on first run) behind `STORAGE_DRIVER`;
+  `GET /api/media/[...path]` with traversal protection; admin auth
+  (`src/server/auth.ts`: env password, HMAC-signed httpOnly/sameSite=strict
+  cookie, in-memory 10/min login rate limit); `src/proxy.ts` (Next 16
+  renamed middleware → proxy, verified in installed docs) as optimistic
+  gate with per-route re-verification; `/api/pack` now reads via repository.
+- Step 11 (admin dashboard): `/admin/login` + `/admin/dashboard` —
+  drag-and-drop image+audio pairing by filename, client-side IMAGE-mode
+  signature extraction, editable title/film/caption/tags, preview/play,
+  enable/disable/remove, status chips (Ready / No face / Missing audio /
+  Too large), duplicate + coverage warnings. Server re-validates uploads
+  (magic-byte MIME sniffing, 150 KB / 6 s limits, signature shape, slug
+  collision) in `src/server/validate-upload.ts`.
+- Step 12 (test + tuning): dashboard "Test with my face" (live camera,
+  nearest 3 + distances) and tuning sliders persisted via
+  `/api/admin/settings`; player debug overlay on key D (admin session
+  only) showing 14 values, sum, nearest 3, hold progress.
+- Bugfix (reported): black video after granting camera permission —
+  getUserMedia resolved while no `<video>` was mounted (loading screens),
+  dropping the stream. Stream is now kept in a ref and attached whenever
+  the stage mounts.
+
+## How to test (Batch 4)
+- `cp .env.example .env.local` → set a real `ADMIN_PASSWORD` + random
+  `SESSION_SECRET` → `npm run dev` → http://localhost:3000 play once to
+  confirm the black-video fix (camera visible in ready).
+- http://localhost:3000/admin → redirected to login → sign in → dashboard.
+- Prepare one pair (`name.jpg` + `name.mp3`, identical base names, clear
+  front face, ≤150 KB each, audio ≤5 s — see docs/meme-prep.md), drag both
+  onto the dropzone → chip should read "✓ Ready" → fill Film/Caption →
+  Upload → playable at http://localhost:3000.
+- Dashboard "Test with my face": pull a face, nearest-3 updates live.
+  Tuning sliders → Save → reload the player (settings apply, no rebuild).
+- Player: press D (only works while logged in as admin) → debug overlay.
+
 ## Next
-- Batch 4: Step 10 (storage drivers + admin auth), Step 11 (admin dashboard),
-  Step 12 (test-with-my-face + tuning sliders + debug overlay). Awaiting go-ahead.
+- Batch 5: Step 13 (kiosk mode), Step 14 (offline/PWA), Step 15 (security/
+  performance/a11y pass). Awaiting go-ahead.
