@@ -6,6 +6,7 @@ import { AudioService } from "@/services/audio";
 import { FaceError, FaceService } from "@/services/face";
 import { FEATURE_NAMES } from "@/core/pack-schema";
 import type { FeatureVector } from "@/core/pack-schema";
+import { isOfflineReady } from "@/components/ServiceWorkerRegister";
 
 /**
  * /debug — developer check for camera + Face Landmarker (Step 5).
@@ -33,6 +34,14 @@ export default function DebugPage() {
   const audioRef = useRef<AudioService | null>(null);
   const [audioMuted, setAudioMuted] = useState(false);
   const [audioMessage, setAudioMessage] = useState<string>("");
+  const [offlineReady, setOfflineReady] = useState(false);
+
+  useEffect(() => {
+    const check = () => setOfflineReady(isOfflineReady());
+    check();
+    const id = window.setInterval(check, 2000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const stopLoop = useCallback(() => {
     if (rafRef.current !== null) {
@@ -192,6 +201,14 @@ export default function DebugPage() {
         </tbody>
       </table>
       <p>Sum row: {vector ? sum.toFixed(3) : "—"} (neutral faces stay below ~0.9.)</p>
+      <p aria-live="polite">
+        Offline ready:{" "}
+        <strong>
+          {offlineReady
+            ? "yes — service worker active, hard reload works offline"
+            : "not yet (load once online, then reload)"}
+        </strong>
+      </p>
 
       <h2>Audio (Step 7)</h2>
       <p style={{ maxWidth: 640 }}>

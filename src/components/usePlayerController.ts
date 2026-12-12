@@ -10,6 +10,11 @@ import {
   prepareVector,
   rankMemes,
 } from "@/core/matcher";
+import {
+  selectTrackedFace,
+  type DetectedFaceCandidate,
+  type NormalizedBounds,
+} from "@/core/face-selection";
 import type { FeatureVector, Meme } from "@/core/pack-schema";
 import type { Settings } from "@/core/settings";
 import { AudioService } from "@/services/audio";
@@ -40,6 +45,8 @@ export interface PlayerView {
   /** 0..1 hold progress while holding, else null. */
   holdProgress: number | null;
   facePresent: boolean;
+  /** Bounds of the tracked face for the gold box; null when none/attract. */
+  trackedBounds: NormalizedBounds | null;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   muted: boolean;
   toggleMute: () => void;
@@ -60,6 +67,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
   const [matchPercent, setMatchPercent] = useState(0);
   const [holdProgress, setHoldProgress] = useState<number | null>(null);
   const [facePresent, setFacePresent] = useState(false);
+  const [trackedBounds, setTrackedBounds] = useState<NormalizedBounds | null>(null);
   const [muted, setMuted] = useState(false);
   const [liveVector, setLiveVector] = useState<FeatureVector | null>(null);
 
@@ -93,6 +101,8 @@ export function usePlayerController(kiosk: boolean): PlayerView {
   // is below the expressiveness gate in ready/attract; frozen otherwise.
   const baselineRef = useRef<FeatureVector | null>(null);
   const baselineSamplesRef = useRef(0);
+  // Last tracked face bounds (selection hysteresis across frames/people).
+  const trackedBoundsRef = useRef<NormalizedBounds | null>(null);
 
   const settings = loadedPack?.settings ?? null;
 
@@ -321,7 +331,25 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       const video = videoRef.current;
       const face = faceRef.current;
       if (!video || !face || video.readyState < 2) return;
-      const vec = face.detectForVideo(video, performance.now());
+      // Crowded-stall face selection: MediaPipe may return up to 3 faces.
+      // Select ONE tracked face (hysteresis prevents flicker between
+      // people) and feed only its vector to the matcher; draw its box.
+      const detected = face.detectFacesForVideo(video, performance.now());
+      const candidates: DetectedFaceCandidate<FeatureVector>[] = detected
+        .filter((f) => f.bounds)
+        .map((f) => ({ bounds: f.bounds!, payload: f.vector }));
+      const selected =
+        candidates.length > 0 ? selectTrackedFace(candidates, trackedBoundsRef.current) : null;
+      const vec = selected?.payload ?? detected[0]?.vector ?? null;
+
+      if (selected?.bounds) {
+        trackedBoundsRef.current = selected.bounds;
+        setTrackedBounds(selected.bounds);
+      } else {
+        trackedBoundsRef.current = null;
+        setTrackedBounds(null);
+      }
+
       if (machineRef.current.state === "attract") {
         const s = settingsRef.current;
         if (vec && (!s || expressiveness(vec) >= 0.15)) handleFrame(vec);
@@ -495,6 +523,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       matchPercent,
       holdProgress: machine.state === "holding" ? holdProgress : null,
       facePresent,
+      trackedBounds: machine.state === "attract" ? null : trackedBounds,
       videoRef,
       muted,
       toggleMute,
@@ -511,6 +540,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       matchPercent,
       holdProgress,
       facePresent,
+      trackedBounds,
       muted,
       toggleMute,
       start,

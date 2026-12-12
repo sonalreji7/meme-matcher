@@ -17,7 +17,8 @@
     "format": "prettier --write .",
     "validate-pack": "tsx scripts/validate-pack.ts",
     "fetch-mediapipe": "node scripts/fetch-mediapipe.mjs",
-    "make-placeholder-pack": "tsx scripts/make-placeholder-pack.ts"
+    "make-placeholder-pack": "tsx scripts/make-placeholder-pack.ts",
+    "soak-test": "node scripts/soak-test.mjs"
   },
   "dependencies": {
     "next": "16.5.1",

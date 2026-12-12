@@ -13,6 +13,7 @@ import { DebugOverlay } from "@/components/DebugOverlay";
 import { HINT_ROTATE_MS, usePlayerController } from "@/components/usePlayerController";
 import { isErrorState } from "@/core/machine";
 import { detectLocale, getMessages, type Locale } from "@/services/i18n";
+import { WakeLock, enterFullscreen, installKioskChrome } from "@/services/kiosk";
 
 /**
  * Player shell (PROJECT §10). All logic lives in usePlayerController +
@@ -49,6 +50,29 @@ export default function HomePage() {
   const messages = getMessages(locale);
   const player = usePlayerController(kiosk);
   const { state } = player;
+
+  // Kiosk chrome (Step 13): while ?kiosk=1 is active, suppress cursor
+  // (after 3 s idle), text selection and the context menu on the stage.
+  // Cleanup runs on leaving kiosk/unmount. Fullscreen + wake lock are
+  // acquired inside the Start gesture (see handleStart below) because
+  // browsers require a user activation.
+  useEffect(() => {
+    if (!kiosk) return;
+    const el = document.querySelector<HTMLElement>(".screen-player");
+    if (!el) return;
+    const cleanup = installKioskChrome(el);
+    const lock = new WakeLock();
+    void lock.acquire();
+    const onVis = () => {
+      if (!document.hidden) void lock.refresh();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      void lock.release();
+      cleanup();
+    };
+  }, [kiosk, state]);
 
   // Rotating hints in ready (every 6 s, PROJECT §10).
   useEffect(() => {
@@ -87,12 +111,17 @@ export default function HomePage() {
     return <ErrorScreen state={state} messages={messages} onRetry={player.retry} />;
   }
 
+  const handleStart = () => {
+    if (kiosk) void enterFullscreen();
+    player.start();
+  };
+
   if (state === "boot" || state === "intro") {
     return (
       <ScreenIntro
         messages={messages}
         locale={locale}
-        onStart={player.start}
+        onStart={handleStart}
         onLocaleChange={setLocale}
       />
     );
@@ -107,7 +136,7 @@ export default function HomePage() {
   }
 
   if (state === "attract") {
-    return <ScreenAttract messages={messages} onStart={player.start} />;
+    return <ScreenAttract messages={messages} onStart={handleStart} />;
   }
 
   // ready / holding / revealing / cooldown — the game stage.
@@ -137,6 +166,7 @@ export default function HomePage() {
           videoRef={player.videoRef}
           holdProgress={player.holdProgress}
           facePresent={player.facePresent}
+          trackedBounds={player.trackedBounds}
         />
         {showReveal ? (
           <RevealPanel

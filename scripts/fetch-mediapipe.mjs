@@ -53,7 +53,9 @@ async function main() {
   console.log(`wasm: copied ${n} file(s) -> public/mediapipe/wasm/`);
 
   if (existsSync(MODEL_DEST) && !force) {
-    console.log("model: already present -> public/mediapipe/face_landmarker.task (use --force to re-download)");
+    console.log(
+      "model: already present -> public/mediapipe/face_landmarker.task (use --force to re-download)",
+    );
     return;
   }
 
@@ -65,13 +67,17 @@ async function main() {
   }
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length < 1_000_000) {
-    console.error(`error: downloaded file looks too small (${buf.length} bytes) — refusing to save.`);
+    console.error(
+      `error: downloaded file looks too small (${buf.length} bytes) — refusing to save.`,
+    );
     process.exit(1);
   }
   mkdirSync(dirname(MODEL_DEST), { recursive: true });
   const { writeFileSync } = await import("node:fs");
   writeFileSync(MODEL_DEST, buf);
-  console.log(`model: saved ${(buf.length / 1_000_000).toFixed(1)} MB -> public/mediapipe/face_landmarker.task`);
+  console.log(
+    `model: saved ${(buf.length / 1_000_000).toFixed(1)} MB -> public/mediapipe/face_landmarker.task`,
+  );
 }
 
 main().catch((err) => {

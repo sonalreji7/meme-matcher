@@ -103,6 +103,46 @@ Source of truth with `project.md`. Append 3–6 lines after each step (PROJECT �
   Tuning sliders → Save → reload the player (settings apply, no rebuild).
 - Player: press D (only works while logged in as admin) → debug overlay.
 
+- Matcher v2 (reported "0% / terrible matching"): pattern+magnitude
+  blended scorer (scale-invariant, strongest-vector-scaled magnitude),
+  per-visitor resting-face baseline subtraction, identity-weighted
+  features, calibrated `matchPercentFor`, realistic placeholder sigs.
+- Tracked-face box (crowded stall): live mode detects up to 3 faces,
+  `src/core/face-selection.ts` locks onto one (hysteresis, pure+tested),
+  `VideoPanel` draws a gold "TRACKING YOU" box; only that face is matched.
+- Proposed architecture assessment in `docs/proposed-matching-architecture.md`:
+  measured stills (no hand-set values for real memes), baseline on live
+  side only, synthetic fallbacks demo-only, Blob storage before Vercel admin.
+- Step 13 (kiosk): `src/services/kiosk.ts` (fullscreen on Start, wake lock
+  with visibility refresh, cursor-hide/selection/context-menu suppression),
+  attract loop wired; `scripts/soak-test.mjs` (fake-camera heap/FPS logger).
+- Step 14 (offline/PWA): hand-written `public/sw.js` (precache shell+model+
+  wasm, SWR for /api/pack, cache-first media, build-id cache versioning),
+  `src/app/manifest.ts` + generated icons, `/debug` "Offline ready" indicator.
+- Step 15 (security/perf/a11y): strict headers/CSP in `next.config.ts`
+  (Permissions-Policy camera=(self), nosniff, HSTS, frame-ancestors none;
+  wasm-unsafe-eval + worker blob: only, documented), e2e extended
+  (offline reload, admin wrong-password), `docs/quality-report.md`.
+
+## How to test (Batch 5)
+- `npm run dev` → `/` play: camera visible; a gold TRACKING YOU box frames
+  your face (add a second person/photo — box stays on the first locked face).
+- Pull the same expression soft vs exaggerated: match % should now be
+  nonzero and sensible (was pinned at 0); check nearest via admin D overlay.
+- Kiosk: `/?kiosk=1` → Start goes fullscreen, cursor hides after 3 s idle,
+  screen stays awake; right-click menu suppressed in the stage.
+- Offline: load once online, then DevTools → Network → Offline → hard reload
+  → intro still renders; `/debug` shows "Offline ready: yes".
+- Soak (needs browser install): `npx playwright install chromium` then
+  `npm run build && npm run start` + `npm run soak-test -- --minutes=5`.
+
+## Known issues (Batch 5)
+- E2E still not run green here (no Chromium binary available in this
+  environment); tests are written — run the install command above.
+- CSP uses `style-src 'unsafe-inline'` (Next/font + inline styles) and no
+  script nonce; if a future hardening pass needs it, move to proxy nonces.
+- Lighthouse scores not measured in this environment (no browser); a11y
+  features (focus-visible, aria-live, reduced-motion, AA tokens) are in code.
+
 ## Next
-- Batch 5: Step 13 (kiosk mode), Step 14 (offline/PWA), Step 15 (security/
-  performance/a11y pass). Awaiting go-ahead.
+- Release 1 rehearsal (Step 17) then Release 2: Step 18 Blob driver, 19 deploy docs.

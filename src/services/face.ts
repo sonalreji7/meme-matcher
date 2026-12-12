@@ -1,3 +1,4 @@
+import { boundsFromLandmarks, type NormalizedBounds } from "@/core/face-selection";
 import { toVector, type BlendshapeCategory } from "@/core/features";
 import type { FeatureVector } from "@/core/pack-schema";
 
@@ -23,12 +24,26 @@ export interface FaceServiceOptions {
 
 export type FaceLoadState = "idle" | "loading" | "ready" | "failed";
 
+export interface DetectedFace {
+  /** 14-feature expression vector for this face. */
+  vector: FeatureVector;
+  /** Normalized landmark bounds (0..1, pre-mirror) for the tracking box. */
+  bounds: NormalizedBounds | null;
+}
+
 export interface FaceRunner {
   /** Run VIDEO-mode detection on a frame; returns the 14-vector or null (no face). */
   detectForVideo(video: HTMLVideoElement, timestampMs: number): FeatureVector | null;
+  /** All faces in the frame (vector + bounds). Crowded-stall selection lives in the controller. */
+  detectFacesForVideo(video: HTMLVideoElement, timestampMs: number): DetectedFace[];
   /** Run IMAGE-mode detection on an uploaded image; returns the 14-vector or null. */
   detectForImage(image: HTMLImageElement | ImageBitmap): FeatureVector | null;
   close(): void;
+}
+
+interface LandmarkPoint {
+  x: number;
+  y: number;
 }
 
 /** Structural minimum of a tasks-vision FaceLandmarker instance. */
@@ -36,8 +51,14 @@ interface LandmarkerLike {
   detectForVideo(
     source: unknown,
     timestamp: number,
-  ): { faceBlendshapes?: { categories: BlendshapeCategory[] }[] };
-  detect(source: unknown): { faceBlendshapes?: { categories: BlendshapeCategory[] }[] };
+  ): {
+    faceBlendshapes?: { categories: BlendshapeCategory[] }[];
+    faceLandmarks?: LandmarkPoint[][];
+  };
+  detect(source: unknown): {
+    faceBlendshapes?: { categories: BlendshapeCategory[] }[];
+    faceLandmarks?: LandmarkPoint[][];
+  };
   setOptions(options: unknown): Promise<void>;
   close(): void;
 }
@@ -99,7 +120,10 @@ export class FaceService {
       const makeOptions = (runningMode: "VIDEO" | "IMAGE", delegate: "GPU" | "CPU") => ({
         baseOptions: { modelAssetPath: modelPath, delegate },
         runningMode,
-        numFaces: 1,
+        // Live mode may see several people at a crowded stall; the
+        // controller selects ONE tracked face (see face-selection.ts).
+        // IMAGE mode (admin stills) only needs the dominant face.
+        numFaces: runningMode === "VIDEO" ? 3 : 1,
         outputFaceBlendshapes: true,
         outputFacialTransformationMatrixes: false,
         minFaceDetectionConfidence: 0.5,
@@ -146,17 +170,36 @@ export class FaceService {
 
   /** VIDEO-mode detection wrapper: video frame + timestamp → 14-vector | null. */
   detectForVideo(video: HTMLVideoElement, timestampMs: number): FeatureVector | null {
-    if (!this.landmarker) return null;
+    const faces = this.detectFacesForVideo(video, timestampMs);
+    return faces[0]?.vector ?? null;
+  }
+
+  /**
+   * All faces in the frame with vectors + landmark bounds.
+   * Bounds are normalized (0..1) in the UNMIRRORED camera frame;
+   * the UI mirrors x when drawing (video is CSS scaleX(-1)).
+   */
+  detectFacesForVideo(video: HTMLVideoElement, timestampMs: number): DetectedFace[] {
+    if (!this.landmarker) return [];
     // MediaPipe VIDEO mode requires strictly increasing timestamps.
     const ts = Math.max(timestampMs, this.lastVideoTimestamp + 1);
     this.lastVideoTimestamp = ts;
     try {
       const result = this.landmarker.detectForVideo(video, ts);
-      const categories = result.faceBlendshapes?.[0]?.categories;
-      if (!categories || categories.length === 0) return null;
-      return toVector(categories);
+      const blendshapes = result.faceBlendshapes ?? [];
+      const landmarks = result.faceLandmarks ?? [];
+      const faces: DetectedFace[] = [];
+      for (let i = 0; i < blendshapes.length; i++) {
+        const categories = blendshapes[i]?.categories;
+        if (!categories || categories.length === 0) continue;
+        faces.push({
+          vector: toVector(categories),
+          bounds: landmarks[i] ? boundsFromLandmarks(landmarks[i]) : null,
+        });
+      }
+      return faces;
     } catch {
-      return null;
+      return [];
     }
   }
 
@@ -176,6 +219,7 @@ export class FaceService {
   private runner(): FaceRunner {
     return {
       detectForVideo: (video, ts) => this.detectForVideo(video, ts),
+      detectFacesForVideo: (video, ts) => this.detectFacesForVideo(video, ts),
       detectForImage: (image) => this.detectForImage(image),
       close: () => this.close(),
     };

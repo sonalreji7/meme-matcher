@@ -47,6 +47,33 @@ test.describe("player", () => {
     await context.close();
   });
 
+  test("offline reload still reaches the player (service worker)", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: /meme matcher/i })).toBeVisible();
+    // Wait for the SW to control the page (precache + claim).
+    await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, {
+      timeout: 30_000,
+    });
+    await page.context().setOffline(true);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    // Shell served from cache: intro renders without network.
+    await expect(page.getByRole("heading", { name: /meme matcher/i })).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.context().setOffline(false);
+  });
+
+  test("admin login rejects a wrong password", async ({ browser }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto("/admin/login");
+    await expect(page.getByRole("heading", { name: /admin/i })).toBeVisible();
+    await page.getByLabel(/password/i).fill("definitely-wrong-password");
+    await page.getByRole("button", { name: /sign in/i }).click();
+    await expect(page.getByRole("alert")).toContainText(/wrong password/i);
+    await context.close();
+  });
+
   test("keyboard: Space starts from intro", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: /meme matcher/i })).toBeVisible();

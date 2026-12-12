@@ -266,6 +266,37 @@ h3 {
   border-style: solid;
 }
 
+/* Tracked-face box (crowded stall): gold rounded box + label so the
+   active visitor knows the game is following THEM, not a bystander. */
+.tracked-face-box {
+  position: absolute;
+  border: 3px solid var(--kasavu-gold);
+  border-radius: 10px;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px rgba(14, 59, 46, 0.55);
+  transition:
+    left 90ms linear,
+    top 90ms linear,
+    width 90ms linear,
+    height 90ms linear;
+}
+
+.tracked-face-label {
+  position: absolute;
+  top: -30px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: var(--kasavu-gold);
+  color: var(--leaf);
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: clamp(11px, 1.6vw, 15px);
+  letter-spacing: 0.06em;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
 .hold-ring {
   position: absolute;
   inset: 6px;
