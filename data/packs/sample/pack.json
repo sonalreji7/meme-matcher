@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "packId": "sample",
+  "name": "Sample (placeholder — real pack arrives in Step 6)",
+  "updatedAt": "2026-12-12T00:00:00.000Z",
+  "featureNames": [
+    "browDown",
+    "browInnerUp",
+    "browOuterUp",
+    "eyeBlink",
+    "eyeSquint",
+    "eyeWide",
+    "jawOpen",
+    "mouthSmile",
+    "mouthFrown",
+    "mouthPucker",
+    "mouthFunnel",
+    "cheekPuff",
+    "noseSneer",
+    "mouthPress"
+  ],
+  "memes": []
+}

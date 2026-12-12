@@ -1,0 +1,34 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# next.js build output
+.next/
+out/
+
+# mediaPipe model + wasm (fetched by scripts/fetch-mediapipe.mjs, Step 5)
+public/mediapipe/
+
+# local pack storage (uploaded memes + live pack.json)
+# ignore everything under data/ except the committed sample pack
+data/*
+!data/packs/
+data/packs/*
+!data/packs/sample/
+!data/packs/sample/**
+
+# env files
+.env*
+!.env.example
+
+# testing
+coverage/
+playwright-report/
+test-results/
+
+# misc
+*.log
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts
