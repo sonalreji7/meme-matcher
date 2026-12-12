@@ -17,21 +17,41 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = join(root, "data", "packs", "sample");
 
 /** Hand-set signatures, aligned with FEATURE_NAMES order. */
+/**
+ * Hand-set signatures. Matcher v2 note: realistic MediaPipe magnitudes
+ * for an exaggerated expression (dominant ≈0.5–0.75, supporting
+ * ≈0.15–0.35, tiny resting noise 0.04 elsewhere) — NOT v1's fantasy 0.9s.
+ * The scorer is pattern-dominant, so ratios matter more than absolutes.
+ */
 function sig(partial: Partial<Record<string, number>>): number[] {
-  return FEATURE_NAMES.map((name) => partial[name] ?? 0);
+  return FEATURE_NAMES.map((name) => partial[name] ?? 0.04);
 }
 
 const SIGS = {
   shocked: sig({
-    browInnerUp: 0.9,
-    browOuterUp: 0.8,
-    eyeWide: 0.95,
-    jawOpen: 0.85,
-    mouthFunnel: 0.5,
+    browInnerUp: 0.62,
+    browOuterUp: 0.55,
+    eyeWide: 0.68,
+    jawOpen: 0.58,
+    mouthFunnel: 0.34,
+    mouthSmile: 0.06,
   }),
-  laughing: sig({ mouthSmile: 0.95, eyeSquint: 0.6, cheekPuff: 0.3, jawOpen: 0.4 }),
-  angry: sig({ browDown: 0.95, eyeSquint: 0.5, mouthFrown: 0.7, noseSneer: 0.4, mouthPress: 0.6 }),
-  sad: sig({ browInnerUp: 0.85, mouthFrown: 0.8, eyeWide: 0.2 }),
+  laughing: sig({
+    mouthSmile: 0.72,
+    eyeSquint: 0.42,
+    cheekPuff: 0.28,
+    jawOpen: 0.3,
+    browOuterUp: 0.18,
+  }),
+  angry: sig({
+    browDown: 0.66,
+    eyeSquint: 0.38,
+    mouthFrown: 0.48,
+    noseSneer: 0.3,
+    mouthPress: 0.42,
+    jawOpen: 0.12,
+  }),
+  sad: sig({ browInnerUp: 0.58, mouthFrown: 0.55, eyeWide: 0.18, mouthSmile: 0.05 }),
 } as const;
 
 const MEMES = [

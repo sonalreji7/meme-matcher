@@ -1,20 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, mergeSettings, resolveSettings, settingsSchema } from "@/core/settings";
 
-describe("settings defaults (PROJECT §6 / Step 2)", () => {
-  it("has the spec defaults", () => {
+describe("settings defaults (PROJECT §6 / Step 2, matcher v2 calibration)", () => {
+  it("has the v2 defaults", () => {
     expect(DEFAULT_SETTINGS.smoothing).toBe(0.4);
-    expect(DEFAULT_SETTINGS.gain).toBe(1.2);
-    expect(DEFAULT_SETTINGS.minExpressiveness).toBe(0.9);
-    expect(DEFAULT_SETTINGS.stableTolerance).toBe(0.3);
+    expect(DEFAULT_SETTINGS.gain).toBe(1.15);
+    expect(DEFAULT_SETTINGS.minExpressiveness).toBe(0.75);
+    expect(DEFAULT_SETTINGS.stableTolerance).toBe(0.35);
     expect(DEFAULT_SETTINGS.holdMs).toBe(500);
     expect(DEFAULT_SETTINGS.topK).toBe(3);
     expect(DEFAULT_SETTINGS.recentSkip).toBe(8);
-    expect(DEFAULT_SETTINGS.maxDistance).toBe(1.2);
+    expect(DEFAULT_SETTINGS.maxDistance).toBe(0.95);
     expect(DEFAULT_SETTINGS.cooldownMs).toBe(800);
     expect(DEFAULT_SETTINGS.idleResetMs).toBe(20_000);
     expect(DEFAULT_SETTINGS.weights).toHaveLength(14);
-    expect(DEFAULT_SETTINGS.weights.every((w) => w === 1)).toBe(true);
+    // v2 identity-weighted defaults (not all 1 — blink is noise, jaw/smile lead).
+    expect(DEFAULT_SETTINGS.weights[3]).toBeLessThan(0.5); // eyeBlink
+    expect(DEFAULT_SETTINGS.weights[6]).toBeGreaterThan(1); // jawOpen
+    expect(DEFAULT_SETTINGS.weights[7]).toBeGreaterThan(1); // mouthSmile
+    expect(DEFAULT_SETTINGS.patternWeight).toBe(0.65);
+    expect(DEFAULT_SETTINGS.baselineCalibration).toBe(1.5);
   });
 
   it("resolveSettings({}) equals defaults; partial overrides merge", () => {

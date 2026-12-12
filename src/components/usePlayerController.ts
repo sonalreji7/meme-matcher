@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { initialMachineState, reduce, type MachineState, type PlayerEvent } from "@/core/machine";
-import { distance, expressiveness, pickMeme, prepareVector, rankMemes } from "@/core/matcher";
+import {
+  distance,
+  expressiveness,
+  matchPercentFor,
+  pickMeme,
+  prepareVector,
+  rankMemes,
+} from "@/core/matcher";
 import type { FeatureVector, Meme } from "@/core/pack-schema";
 import type { Settings } from "@/core/settings";
 import { AudioService } from "@/services/audio";
@@ -81,6 +88,11 @@ export function usePlayerController(kiosk: boolean): PlayerView {
   // resolves while the player is still on a loading screen with no <video>
   // in the DOM, so attaching there silently dropped the stream.
   const activeStreamRef = useRef<MediaStream | null>(null);
+  // Baseline calibration (matcher v2): running average of calm/ready
+  // frames = the visitor's resting face. Accumulates only while the face
+  // is below the expressiveness gate in ready/attract; frozen otherwise.
+  const baselineRef = useRef<FeatureVector | null>(null);
+  const baselineSamplesRef = useRef(0);
 
   const settings = loadedPack?.settings ?? null;
 
@@ -221,7 +233,23 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       return;
     }
 
-    const prepared = prepareVector(smoothedRef.current, raw, s);
+    // Baseline calibration (matcher v2): while in ready/attract and the
+    // face is calm (sum below the gate on the RAW vector), fold this frame
+    // into the running resting-face average. Once the visitor pulls a
+    // face, the baseline freezes at their neutral.
+    const rawSum = expressiveness(raw);
+    if (
+      s.baselineCalibration > 0 &&
+      rawSum < s.minExpressiveness &&
+      (m.state === "ready" || m.state === "attract")
+    ) {
+      const n = baselineSamplesRef.current;
+      const prev = baselineRef.current;
+      baselineRef.current = prev ? raw.map((v, i) => ((prev[i] ?? 0) * n + v) / (n + 1)) : [...raw];
+      baselineSamplesRef.current = n + 1;
+    }
+
+    const prepared = prepareVector(smoothedRef.current, raw, s, baselineRef.current);
     smoothedRef.current = prepared;
     setLiveVector(prepared);
     setFacePresent(true);
@@ -271,11 +299,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
           });
           if (meme) {
             const nearestDist = distance(prepared, meme.signature, s);
-            const pct = Math.max(
-              0,
-              Math.min(100, Math.round((1 - nearestDist / Math.max(0.0001, s.maxDistance)) * 100)),
-            );
-            setMatchPercent(pct);
+            setMatchPercent(matchPercentFor(nearestDist, s.maxDistance));
             setHoldProgress(null);
             anchorRef.current = null;
             holdStartRef.current = null;
