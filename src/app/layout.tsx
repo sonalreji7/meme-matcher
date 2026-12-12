@@ -1,5 +1,26 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { Anek_Malayalam, Noto_Sans_Malayalam } from "next/font/google";
+import "./globals.css";
+
+/**
+ * Fonts (PROJECT §11): Malayalam-capable pair via next/font — self-hosted
+ * at build time, works fully offline. Applied as CSS variables, consumed
+ * by globals.css tokens. Verified against installed Next 16.5.1 font data.
+ */
+const anekMalayalam = Anek_Malayalam({
+  subsets: ["latin", "malayalam"],
+  weight: ["600", "700", "800"],
+  variable: "--font-anek-malayalam",
+  display: "swap",
+});
+
+const notoSansMalayalam = Noto_Sans_Malayalam({
+  subsets: ["latin", "malayalam"],
+  weight: ["400", "500", "700"],
+  variable: "--font-noto-sans-malayalam",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "Meme Matcher",
@@ -9,7 +30,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" className={`${anekMalayalam.variable} ${notoSansMalayalam.variable}`}>
       <body>{children}</body>
     </html>
   );

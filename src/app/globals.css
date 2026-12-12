@@ -1,0 +1,403 @@
+/* Meme Matcher — design tokens (PROJECT §11).
+   Direction: Kerala festival, not generic tech. Kasavu gold double border
+   around the two main panels is the one memorable element. */
+
+:root {
+  --leaf: #0e3b2e;
+  --leaf-2: #164d3c;
+  --kasavu-gold: #e0b44c;
+  --chilli: #d6402f;
+  --coconut: #fff7e0;
+
+  --gold-border: 3px double var(--kasavu-gold);
+  --radius: 18px;
+  --gap: clamp(12px, 2.5vw, 28px);
+
+  --font-heading: var(--font-anek-malayalam), "Noto Sans Malayalam", system-ui, sans-serif;
+  --font-body: var(--font-noto-sans-malayalam), "Noto Sans Malayalam", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--leaf);
+  color: var(--coconut);
+  font-family: var(--font-body);
+  min-height: 100%;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-heading);
+}
+
+:focus-visible {
+  outline: 3px solid var(--kasavu-gold);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes meme-reveal {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes attract-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+
+/* ---- screens ---- */
+
+.screen {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: clamp(16px, 4vw, 40px);
+  text-align: center;
+}
+
+.app-title {
+  font-size: clamp(44px, 9vw, 96px);
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  margin: 0;
+  color: var(--coconut);
+}
+
+.tagline {
+  font-size: clamp(20px, 3.5vw, 32px);
+  margin: 0;
+  color: var(--kasavu-gold);
+  font-weight: 600;
+}
+
+.start-button {
+  font-family: var(--font-heading);
+  font-size: clamp(22px, 3.5vw, 32px);
+  font-weight: 700;
+  padding: 16px 52px;
+  border-radius: 999px;
+  border: 3px solid var(--kasavu-gold);
+  background: var(--chilli);
+  color: var(--coconut);
+  cursor: pointer;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35);
+}
+
+.start-button:active {
+  transform: translateY(3px);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+}
+
+.privacy-line {
+  color: var(--kasavu-gold);
+  font-size: clamp(15px, 2vw, 19px);
+  margin: 0;
+}
+
+.locale-toggle {
+  display: flex;
+  gap: 10px;
+}
+
+.locale-toggle button {
+  font-family: var(--font-body);
+  font-size: 17px;
+  font-weight: 600;
+  padding: 10px 22px;
+  border-radius: 999px;
+  border: 2px solid var(--kasavu-gold);
+  background: transparent;
+  color: var(--coconut);
+  cursor: pointer;
+}
+
+.locale-toggle button.locale-active {
+  background: var(--kasavu-gold);
+  color: var(--leaf);
+}
+
+/* loading */
+
+.loading-bar {
+  width: min(420px, 80vw);
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid var(--kasavu-gold);
+  overflow: hidden;
+}
+
+.loading-bar-fill {
+  height: 100%;
+  width: 45%;
+  background: var(--kasavu-gold);
+  animation: attract-pulse 1.1s ease-in-out infinite;
+}
+
+/* attract */
+
+.attract-title {
+  font-size: clamp(40px, 8vw, 88px);
+  font-weight: 800;
+  margin: 0;
+  max-width: 12ch;
+}
+
+.attract-subtitle {
+  font-size: clamp(20px, 3.5vw, 30px);
+  color: var(--kasavu-gold);
+  max-width: 36ch;
+  margin: 0;
+}
+
+.attract-pulse {
+  display: inline-block;
+  font-size: clamp(64px, 12vw, 120px);
+  animation: attract-pulse 2s ease-in-out infinite;
+}
+
+/* error */
+
+.error-icon {
+  font-size: clamp(56px, 10vw, 96px);
+}
+
+.screen-error h1 {
+  font-size: clamp(32px, 6vw, 56px);
+  margin: 0;
+}
+
+.error-cause {
+  font-size: clamp(18px, 2.6vw, 24px);
+  max-width: 52ch;
+  margin: 0;
+}
+
+.error-fix {
+  font-size: clamp(16px, 2.2vw, 21px);
+  color: var(--kasavu-gold);
+  max-width: 52ch;
+  margin: 0;
+}
+
+/* player stage */
+
+.screen-player {
+  justify-content: flex-start;
+}
+
+.player-stage {
+  display: flex;
+  gap: var(--gap);
+  width: min(1200px, 100%);
+  align-items: stretch;
+}
+
+.panel {
+  flex: 1;
+  min-width: 0;
+  background: var(--leaf-2);
+  border: var(--gold-border);
+  border-radius: var(--radius);
+  padding: clamp(10px, 2vw, 20px);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.video-panel {
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+}
+
+.camera-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+  border-radius: calc(var(--radius) - 8px);
+  background: #000;
+}
+
+.face-guide {
+  position: absolute;
+  inset: 14% 22%;
+  border: 3px dashed rgba(224, 180, 76, 0.55);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.face-guide--active {
+  border-color: var(--kasavu-gold);
+  border-style: solid;
+}
+
+.hold-ring {
+  position: absolute;
+  inset: 6px;
+  pointer-events: none;
+}
+
+.hold-ring-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.hold-ring-track {
+  fill: none;
+  stroke: rgba(255, 247, 224, 0.25);
+  stroke-width: 3;
+}
+
+.hold-ring-fill {
+  fill: none;
+  stroke: var(--kasavu-gold);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.hold-ring-label {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: clamp(16px, 2.4vw, 24px);
+  color: var(--coconut);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+}
+
+.reveal-panel {
+  aspect-ratio: 4 / 3;
+  animation: meme-reveal 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+.reveal-image {
+  max-width: 100%;
+  max-height: 62%;
+  object-fit: contain;
+  border-radius: 12px;
+}
+
+.reveal-copy {
+  text-align: center;
+}
+
+.reveal-title {
+  font-size: clamp(24px, 4vw, 40px);
+  margin: 10px 0 2px;
+}
+
+.reveal-film {
+  color: var(--kasavu-gold);
+  margin: 0;
+  font-size: clamp(15px, 2vw, 20px);
+}
+
+.reveal-caption {
+  font-size: clamp(17px, 2.4vw, 24px);
+  font-style: italic;
+  margin: 8px 0 0;
+}
+
+.reveal-match {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: clamp(18px, 2.6vw, 26px);
+  color: var(--kasavu-gold);
+  margin: 8px 0 0;
+}
+
+.reveal-placeholder {
+  aspect-ratio: 4 / 3;
+  font-size: clamp(56px, 10vw, 96px);
+}
+
+.player-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.status-line {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: clamp(26px, 5vw, 44px);
+  margin: 0;
+  color: var(--coconut);
+}
+
+.hint-line {
+  color: var(--kasavu-gold);
+  font-size: clamp(15px, 2.2vw, 20px);
+  margin: 0;
+  min-height: 1.4em;
+}
+
+.mute-button {
+  font-family: var(--font-body);
+  font-size: 17px;
+  font-weight: 600;
+  padding: 10px 24px;
+  border-radius: 999px;
+  border: 2px solid var(--kasavu-gold);
+  background: var(--leaf-2);
+  color: var(--coconut);
+  cursor: pointer;
+}
+
+/* Portrait phones: stacked (§10). */
+@media (orientation: portrait) {
+  .player-stage {
+    flex-direction: column;
+  }
+  .video-panel,
+  .reveal-panel,
+  .reveal-placeholder {
+    aspect-ratio: auto;
+    min-height: 34dvh;
+  }
+}
+
+/* Kiosk mode (?kiosk=1, full behaviour in Step 13; basics here). */
+.screen-player.kiosk {
+  user-select: none;
+  cursor: none;
+}

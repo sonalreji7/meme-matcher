@@ -176,11 +176,20 @@ function makeWavBeep(freqHz: number, durationMs = 600, sampleRate = 22050): Buff
 
 function main(): void {
   mkdirSync(outDir, { recursive: true });
+  // Dev convenience (Step 8): also copy media into public/packs/sample/ so
+  // /packs/sample/<file> resolves before /api/media exists (Step 10 replaces
+  // this with proper fs-driver serving; public/ is gitignored media).
+  const publicOut = join(root, "public", "packs", "sample");
+  mkdirSync(publicOut, { recursive: true });
   const memes = MEMES.map((m) => {
     const imageSrc = `${m.id}.png`;
     const audioSrc = `${m.id}.wav`;
-    writeFileSync(join(outDir, imageSrc), makePng(600, 600, m.color, m.title));
-    writeFileSync(join(outDir, audioSrc), makeWavBeep(m.freq));
+    const png = makePng(600, 600, m.color, m.title);
+    const wav = makeWavBeep(m.freq);
+    writeFileSync(join(outDir, imageSrc), png);
+    writeFileSync(join(outDir, audioSrc), wav);
+    writeFileSync(join(publicOut, imageSrc), png);
+    writeFileSync(join(publicOut, audioSrc), wav);
     return {
       id: m.id,
       title: m.title,

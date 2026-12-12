@@ -1,0 +1,458 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { initialMachineState, reduce, type MachineState, type PlayerEvent } from "@/core/machine";
+import { distance, expressiveness, pickMeme, prepareVector } from "@/core/matcher";
+import type { FeatureVector, Meme } from "@/core/pack-schema";
+import type { Settings } from "@/core/settings";
+import { AudioService } from "@/services/audio";
+import { CameraService, CameraError } from "@/services/camera";
+import { FaceService } from "@/services/face";
+import { loadPack, type LoadedPack } from "@/services/pack-client";
+
+/**
+ * Player controller (PROJECT §5/§8): owns timers + side effects, components
+ * stay presentational. The pure reducer in core/machine.ts decides state;
+ * this hook executes its actions (camera, model, pack, audio, timers)
+ * and feeds FRAME vectors in.
+ *
+ * Flow: intro → requestingCamera → loadingModel (pack in parallel) → ready
+ * → holding → revealing → cooldown → ready. See docs/state-machine.md.
+ *
+ * Implementation notes (React 19 lint): refs are written only inside
+ * callbacks/effects (never during render). The revealed meme is derived
+ * from `machine.ctx.currentMemeId` — no effect-synced mirror state.
+ */
+
+export interface PlayerView {
+  machine: MachineState;
+  state: MachineState["state"];
+  /** Currently revealed meme (revealing/cooldown), else null. */
+  currentMeme: Meme | null;
+  matchPercent: number;
+  /** 0..1 hold progress while holding, else null. */
+  holdProgress: number | null;
+  facePresent: boolean;
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  muted: boolean;
+  toggleMute: () => void;
+  start: () => void;
+  retry: () => void;
+  pack: LoadedPack | null;
+  settings: Settings | null;
+  liveVector: FeatureVector | null;
+}
+
+export const HINT_ROTATE_MS = 6000;
+
+export function usePlayerController(kiosk: boolean): PlayerView {
+  const [machine, setMachine] = useState<MachineState>(() => initialMachineState({ kiosk }));
+  const [loadedPack, setLoadedPack] = useState<LoadedPack | null>(null);
+  const [matchPercent, setMatchPercent] = useState(0);
+  const [holdProgress, setHoldProgress] = useState<number | null>(null);
+  const [facePresent, setFacePresent] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [liveVector, setLiveVector] = useState<FeatureVector | null>(null);
+
+  // Mutable controller internals (services, timers, hold bookkeeping).
+  // Written in callbacks/effects only — never during render.
+  const machineRef = useRef<MachineState>(machine);
+  const loadedPackRef = useRef<LoadedPack | null>(null);
+  const settingsRef = useRef<Settings | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraRef = useRef<CameraService | null>(null);
+  const faceRef = useRef<FaceService | null>(null);
+  const audioRef = useRef<AudioService | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const documentVisibleRef = useRef(true);
+  const anchorRef = useRef<FeatureVector | null>(null);
+  const holdStartRef = useRef<number | null>(null);
+  const smoothedRef = useRef<FeatureVector | null>(null);
+  const recentRef = useRef<string[]>([]);
+  const timersRef = useRef<{ cooldown: number | null; idle: number | null }>({
+    cooldown: null,
+    idle: null,
+  });
+
+  const settings = loadedPack?.settings ?? null;
+
+  const clearTimer = useCallback((key: "cooldown" | "idle") => {
+    const id = timersRef.current[key];
+    if (id !== null) {
+      window.clearTimeout(id);
+      timersRef.current[key] = null;
+    }
+  }, []);
+
+  const ensureAudio = useCallback(() => {
+    if (!audioRef.current) audioRef.current = new AudioService();
+    return audioRef.current;
+  }, []);
+
+  const stopFrameLoop = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  /* ---------------- service starters (hoisted via refs) ---------------- */
+
+  const startCameraRef = useRef<() => Promise<void>>(async () => undefined);
+  const startModelRef = useRef<() => Promise<void>>(async () => undefined);
+  const startPackLoadRef = useRef<() => Promise<void>>(async () => undefined);
+  const playMemeRef = useRef<(meme: Meme) => Promise<void>>(async () => undefined);
+  const startFrameLoopRef = useRef<() => void>(() => undefined);
+  const dispatchRef = useRef<(event: PlayerEvent) => void>(() => undefined);
+
+  const startCamera = useCallback(async () => {
+    const camera = new CameraService();
+    cameraRef.current = camera;
+    try {
+      const handle = await camera.start();
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = handle.stream;
+        await video.play().catch(() => undefined);
+      }
+      handle.onEnded(() => {
+        // Stream died (unplugged/revoked): stop the loop and surface the
+        // camera-denied screen so the stall staff can fix + Retry (§9).
+        stopFrameLoop();
+        cameraRef.current?.stop();
+        const m = machineRef.current;
+        if (m.state === "ready" || m.state === "holding" || m.state === "revealing") {
+          const errState: MachineState = { state: "errCameraDenied", ctx: m.ctx, actions: [] };
+          machineRef.current = errState;
+          setMachine(errState);
+        }
+      });
+      dispatchRef.current({ type: "CAMERA_OK" });
+    } catch (err) {
+      if (err instanceof CameraError) {
+        if (err.kind === "denied" || err.kind === "unknown")
+          dispatchRef.current({ type: "CAMERA_DENIED" });
+        else dispatchRef.current({ type: "CAMERA_MISSING" });
+      } else {
+        dispatchRef.current({ type: "CAMERA_DENIED" });
+      }
+    }
+  }, [stopFrameLoop]);
+
+  const startModel = useCallback(async () => {
+    const face = new FaceService();
+    faceRef.current = face;
+    try {
+      await face.load({ preferGpu: true });
+      dispatchRef.current({ type: "MODEL_OK" });
+    } catch {
+      dispatchRef.current({ type: "MODEL_FAIL" });
+    }
+  }, []);
+
+  const startPackLoad = useCallback(async () => {
+    try {
+      const loaded = await loadPack();
+      loadedPackRef.current = loaded;
+      settingsRef.current = loaded.settings;
+      setLoadedPack(loaded);
+      ensureAudio().prefetch(
+        loaded.pack.memes.slice(0, 5).map((m) => loaded.mediaUrl(m.audio.src)),
+      );
+      dispatchRef.current({ type: "PACK_OK" });
+    } catch {
+      dispatchRef.current({ type: "PACK_FAIL" });
+    }
+  }, [ensureAudio]);
+
+  const playMeme = useCallback(
+    async (meme: Meme) => {
+      const loaded = loadedPackRef.current;
+      if (!loaded) return;
+      const svc = ensureAudio();
+      recentRef.current = [meme.id, ...recentRef.current.filter((id) => id !== meme.id)].slice(
+        0,
+        32,
+      );
+      try {
+        await svc.play(loaded.mediaUrl(meme.audio.src));
+      } catch {
+        // Audio failure must never block the reveal flow: treat as ended.
+      }
+      dispatchRef.current({ type: "AUDIO_ENDED" });
+    },
+    [ensureAudio],
+  );
+
+  /* ---------------- frame handling ---------------- */
+
+  const handleFrame = useCallback((raw: FeatureVector | null) => {
+    const s = settingsRef.current;
+    const m = machineRef.current;
+    if (!s) {
+      setLiveVector(raw);
+      setFacePresent(raw !== null);
+      return;
+    }
+
+    if (!raw) {
+      smoothedRef.current = null;
+      setLiveVector(null);
+      setFacePresent(false);
+      if (m.state === "holding") {
+        anchorRef.current = null;
+        holdStartRef.current = null;
+        setHoldProgress(null);
+      }
+      dispatchRef.current({ type: "FRAME", vector: null });
+      return;
+    }
+
+    const prepared = prepareVector(smoothedRef.current, raw, s);
+    smoothedRef.current = prepared;
+    setLiveVector(prepared);
+    setFacePresent(true);
+
+    const expressive = expressiveness(prepared) >= s.minExpressiveness;
+    if (!expressive) {
+      if (m.state === "holding") {
+        anchorRef.current = null;
+        holdStartRef.current = null;
+        setHoldProgress(null);
+      }
+      dispatchRef.current({ type: "FRAME", vector: null });
+      return;
+    }
+
+    if (m.state === "ready" || m.state === "attract" || m.state === "cooldown") {
+      anchorRef.current = [...prepared];
+      holdStartRef.current = performance.now();
+      setHoldProgress(0);
+      dispatchRef.current({ type: "FRAME", vector: prepared });
+      return;
+    }
+
+    if (m.state === "holding") {
+      const anchor = anchorRef.current;
+      const startAt = holdStartRef.current;
+      if (!anchor || startAt === null) {
+        anchorRef.current = [...prepared];
+        holdStartRef.current = performance.now();
+        setHoldProgress(0);
+        return;
+      }
+      if (distance(prepared, anchor, s) > s.stableTolerance) {
+        anchorRef.current = [...prepared];
+        holdStartRef.current = performance.now();
+        setHoldProgress(0);
+        return;
+      }
+      const elapsed = performance.now() - startAt;
+      const progress = s.holdMs > 0 ? Math.min(1, elapsed / s.holdMs) : 1;
+      setHoldProgress(progress);
+      if (progress >= 1) {
+        const loaded = loadedPackRef.current;
+        if (loaded) {
+          const meme = pickMeme(prepared, loaded.pack.memes, s, {
+            recentIds: recentRef.current,
+          });
+          if (meme) {
+            const nearestDist = distance(prepared, meme.signature, s);
+            const pct = Math.max(
+              0,
+              Math.min(100, Math.round((1 - nearestDist / Math.max(0.0001, s.maxDistance)) * 100)),
+            );
+            setMatchPercent(pct);
+            setHoldProgress(null);
+            anchorRef.current = null;
+            holdStartRef.current = null;
+            dispatchRef.current({ type: "MATCHED", meme: { id: meme.id } });
+            return;
+          }
+        }
+        // No meme within maxDistance: keep holding — exaggerate more.
+      }
+    }
+    // revealing: frames ignored by the reducer; view still updated above.
+  }, []);
+
+  const startFrameLoop = useCallback(() => {
+    stopFrameLoop();
+    const tick = () => {
+      rafRef.current = requestAnimationFrame(tick);
+      if (!documentVisibleRef.current) return; // tab-hidden pause (Step 9)
+      const video = videoRef.current;
+      const face = faceRef.current;
+      if (!video || !face || video.readyState < 2) return;
+      const vec = face.detectForVideo(video, performance.now());
+      if (machineRef.current.state === "attract") {
+        const s = settingsRef.current;
+        if (vec && (!s || expressiveness(vec) >= 0.15)) handleFrame(vec);
+        return;
+      }
+      handleFrame(vec);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+  }, [handleFrame, stopFrameLoop]);
+
+  /* ---------------- dispatch ---------------- */
+
+  const dispatch = useCallback(
+    (event: PlayerEvent) => {
+      const prev = machineRef.current;
+      const next = reduce(prev, event, { kiosk });
+      machineRef.current = next;
+      setMachine(next);
+      for (const action of next.actions) {
+        switch (action.type) {
+          case "requestCamera":
+            void startCameraRef.current();
+            break;
+          case "loadModel":
+            void startModelRef.current();
+            break;
+          case "loadPack":
+            void startPackLoadRef.current();
+            break;
+          case "startFrames":
+            startFrameLoopRef.current();
+            break;
+          case "stopFrames":
+            stopFrameLoop();
+            break;
+          case "resetHold":
+            anchorRef.current = null;
+            holdStartRef.current = null;
+            setHoldProgress(null);
+            break;
+          case "playMemeAudio": {
+            const meme = loadedPackRef.current?.pack.memes.find((mm) => mm.id === action.memeId);
+            if (meme) void playMemeRef.current(meme);
+            break;
+          }
+          case "stopAudio":
+            audioRef.current?.stop();
+            break;
+          case "startCooldown": {
+            clearTimer("cooldown");
+            timersRef.current.cooldown = window.setTimeout(() => {
+              dispatchRef.current({ type: "COOLDOWN_DONE" });
+            }, settingsRef.current?.cooldownMs ?? 800);
+            break;
+          }
+          case "startIdleTimer": {
+            clearTimer("idle");
+            timersRef.current.idle = window.setTimeout(() => {
+              dispatchRef.current({ type: "IDLE_TIMEOUT" });
+            }, settingsRef.current?.idleResetMs ?? 20_000);
+            break;
+          }
+          case "cancelIdleTimer":
+            clearTimer("idle");
+            break;
+        }
+      }
+    },
+    [clearTimer, kiosk, stopFrameLoop],
+  );
+
+  /* ---------------- wire refs in an effect (never during render) ---------------- */
+
+  useEffect(() => {
+    startCameraRef.current = startCamera;
+    startModelRef.current = startModel;
+    startPackLoadRef.current = startPackLoad;
+    playMemeRef.current = playMeme;
+    startFrameLoopRef.current = startFrameLoop;
+    dispatchRef.current = dispatch;
+  }, [startCamera, startModel, startPackLoad, playMeme, startFrameLoop, dispatch]);
+
+  /* ---------------- public controls ---------------- */
+
+  const start = useCallback(() => {
+    void ensureAudio().unlock(); // must happen in the click gesture
+    const m = machineRef.current;
+    if (m.state === "boot" || m.state === "intro" || m.state === "attract") {
+      dispatchRef.current({ type: "START" });
+      if (m.state === "boot") dispatchRef.current({ type: "START" });
+    }
+  }, [ensureAudio]);
+
+  const retry = useCallback(() => {
+    void ensureAudio().unlock();
+    dispatchRef.current({ type: "RETRY" });
+  }, [ensureAudio]);
+
+  const toggleMute = useCallback(() => {
+    setMuted(ensureAudio().toggleMuted());
+  }, [ensureAudio]);
+
+  /* ---------------- lifecycle ---------------- */
+
+  useEffect(() => {
+    const onVis = () => {
+      documentVisibleRef.current = !document.hidden;
+      if (document.hidden) {
+        stopFrameLoop(); // tab-hidden pause (Step 9)
+      } else {
+        const st = machineRef.current.state;
+        if (st === "ready" || st === "holding" || st === "attract") startFrameLoopRef.current();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [stopFrameLoop]);
+
+  useEffect(() => {
+    return () => {
+      stopFrameLoop();
+      clearTimer("cooldown");
+      clearTimer("idle");
+      cameraRef.current?.stop();
+      faceRef.current?.close();
+      audioRef.current?.dispose();
+    };
+  }, [clearTimer, stopFrameLoop]);
+
+  /* ---------------- derived view ---------------- */
+
+  const currentMeme = useMemo<Meme | null>(() => {
+    const id = machine.ctx.currentMemeId;
+    if (!id || !loadedPack) return null;
+    if (machine.state !== "revealing" && machine.state !== "cooldown") return null;
+    return loadedPack.pack.memes.find((mm) => mm.id === id) ?? null;
+  }, [machine.ctx.currentMemeId, machine.state, loadedPack]);
+
+  return useMemo<PlayerView>(
+    () => ({
+      machine,
+      state: machine.state,
+      currentMeme,
+      matchPercent,
+      holdProgress: machine.state === "holding" ? holdProgress : null,
+      facePresent,
+      videoRef,
+      muted,
+      toggleMute,
+      start,
+      retry,
+      pack: loadedPack,
+      settings,
+      liveVector,
+    }),
+    [
+      machine,
+      currentMeme,
+      matchPercent,
+      holdProgress,
+      facePresent,
+      muted,
+      toggleMute,
+      start,
+      retry,
+      loadedPack,
+      settings,
+      liveVector,
+    ],
+  );
+}

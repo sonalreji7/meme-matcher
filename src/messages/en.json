@@ -1,4 +1,28 @@
 {
   "appName": "Meme Matcher",
-  "placeholder": true
+  "tagline": "Pull a face. Get a meme.",
+  "start": "Start",
+  "privacyLine": "Your camera stays on this device.",
+  "language": "EN / മലയാളം",
+  "loadingCamera": "Opening your camera…",
+  "loadingModel": "Loading the face reader…",
+  "loadingPack": "Loading memes…",
+  "readyStatus": "Pull a face!",
+  "holdStatus": "Hold it…",
+  "revealedStatus": "That's so you.",
+  "cooldownStatus": "Go again — pull another face!",
+  "attractTitle": "Pull a face. Get a meme.",
+  "attractSubtitle": "Step in front of the camera and make your best expression.",
+  "mute": "Mute",
+  "unmute": "Unmute",
+  "retry": "Retry",
+  "goAgain": "Go again",
+  "matchLabel": "match",
+  "hintRotate": [
+    "Try shocked — wide eyes, open mouth",
+    "Try laughing — big smile, squinted eyes",
+    "Try angry — brows down, tight lips",
+    "Try sad — inner brows up, mouth down"
+  ],
+  "holdHint": "Keep that expression steady…"
 }

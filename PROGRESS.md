@@ -28,24 +28,45 @@ Source of truth with `project.md`. Append 3–6 lines after each step (PROJECT �
   shocked/laughing/angry/sad, generated PNGs + WAV beeps, hand-set signatures),
   `src/services/pack-client.ts` (fetch `/api/pack`, Zod-validate, mediaUrl()),
   `GET /api/pack` route. Sample pack validates clean.
+- Step 7 (audio): `src/services/audio.ts` — one persistent element, gesture
+  unlock, play() resolves on ended / settles quietly on stop or replay (no
+  leaks, no overlaps), typed autoplay/load errors, mute, prefetch. Debug page
+  gained play/mute/stop controls. Mocked-element unit tests.
+- Step 8 (player UI v1): full game at `/` — intro (EN/മലയാളം toggle), loading,
+  mirrored camera with face guide + hold ring, reveal panel (image, title, film,
+  caption, match %), rotating hints, aria-live status, always-visible mute,
+  keyboard (Space/Enter start, M mute, F fullscreen), landscape/portrait layout,
+  Kerala-festival tokens + Anek/Noto Malayalam via next/font. Malayalam strings
+  are placeholders pending native review (listed in ml.json `_note`).
+- Step 9 (errors + resilience): every error state has icon + cause + one fix
+  step + Retry (camera-denied explains re-allow in Chrome/Safari); camera
+  `ended` → denied screen; tab-hidden pauses the frame loop; global error
+  boundary. Playwright e2e written (fake-camera ready, denied screen, Space
+  start) — browser binary not yet installed in this environment (see below).
 
 ## How to test
-- `npm run make-placeholder-pack && npm run validate-pack` — expect "✓ pack is valid" (4 memes).
-- `npm test` — 54 tests green (settings, pack schema, features, matcher, machine, validator).
+- `npm run dev` → http://localhost:3000 — the actual game. Start → allow camera
+  → pull a face (big smile / shocked / angry / sad), hold ~0.5 s → meme reveal
+  with beep + match %. Try: block camera permission (denied screen + Retry),
+  press M (mute), F (fullscreen), Space on intro, EN/മലയാളം toggle, portrait
+  (narrow window = stacked).
+- `npm test` — 59 tests green. `npm run validate-pack` — ✓ valid (4 memes).
 - `npm run lint && npm run typecheck && npm run build` — green.
-- `npm run fetch-mediapipe` (once) then `npm run dev` → http://localhost:3000/debug
-  → Start (allow camera) → mirrored video + live 14 values. Smile → mouthSmile↑,
-  open mouth → jawOpen↑, raised brows → browInnerUp/browOuterUp↑. Sum spikes on
-  any strong expression; a neutral face sits near 0.
+- E2E (needs one-time browser download): `npx playwright install chromium`
+  then `npm run test:e2e`.
 
 ## Known issues
-- `/api/pack` reads `data/packs/sample/pack.json` directly with node:fs; the build
-  prints a Turbopack dynamic-fs warning (expected — storage driver + `/api/media`
-  replace this properly in Step 10).
-- FACE debug note: MediaPipe sees the un-mirrored frame; values are correct, the
-  video is only CSS-mirrored for the visitor.
-- Playwright installed but no e2e tests yet (Step 9).
+- E2E not yet run green: Chromium binary missing here (`npx playwright install
+  chromium` was blocked by the sandbox classifier). Tests themselves are
+  written; run the two commands above to verify.
+- `/api/pack` reads `data/packs/sample/pack.json` with node:fs (Turbopack
+  tracing warning during build). Step 10 replaces with the storage driver +
+  `/api/media`. Placeholder media is also copied to `public/packs/sample/`
+  for dev serving until then.
+- Kiosk extras (wake lock, cursor/selection/context-menu, soak test) land in
+  Step 13; `?kiosk=1` currently only enables idle→attract + basic styling.
+- Malayalam copy is machine placeholder text — needs a native-speaker pass.
 
 ## Next
-- Batch 3: Step 7 (audio service + debug controls), Step 8 (player UI v1 — the
-  full game), Step 9 (error screens + resilience + first e2e). Awaiting go-ahead.
+- Batch 4: Step 10 (storage drivers + admin auth), Step 11 (admin dashboard),
+  Step 12 (test-with-my-face + tuning sliders + debug overlay). Awaiting go-ahead.

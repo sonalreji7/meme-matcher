@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CameraError, CameraService } from "@/services/camera";
+import { AudioService } from "@/services/audio";
 import { FaceError, FaceService } from "@/services/face";
 import { FEATURE_NAMES } from "@/core/pack-schema";
 import type { FeatureVector } from "@/core/pack-schema";
@@ -29,6 +30,9 @@ export default function DebugPage() {
   const [faceFound, setFaceFound] = useState<boolean>(false);
   const [fps, setFps] = useState<number>(0);
   const [delegateNote, setDelegateNote] = useState<string>("");
+  const audioRef = useRef<AudioService | null>(null);
+  const [audioMuted, setAudioMuted] = useState(false);
+  const [audioMessage, setAudioMessage] = useState<string>("");
 
   const stopLoop = useCallback(() => {
     if (rafRef.current !== null) {
@@ -188,6 +192,59 @@ export default function DebugPage() {
         </tbody>
       </table>
       <p>Sum row: {vector ? sum.toFixed(3) : "—"} (neutral faces stay below ~0.9.)</p>
+
+      <h2>Audio (Step 7)</h2>
+      <p style={{ maxWidth: 640 }}>
+        One persistent element, unlocked by the Start gesture above. Play a sample clip, mute, or
+        stop. Clips never overlap.
+      </p>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+        {["shocked", "laughing", "angry", "sad"].map((id) => (
+          <button
+            key={id}
+            type="button"
+            onClick={async () => {
+              if (!audioRef.current) audioRef.current = new AudioService();
+              const svc = audioRef.current;
+              await svc.unlock();
+              setAudioMessage(`Playing ${id}…`);
+              try {
+                await svc.play(`/packs/sample/${id}.wav`);
+                setAudioMessage(`Finished ${id}.`);
+              } catch (err) {
+                setAudioMessage(err instanceof Error ? err.message : "Audio failed.");
+              }
+            }}
+          >
+            Play {id}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => {
+            if (!audioRef.current) audioRef.current = new AudioService();
+            const next = audioRef.current.toggleMuted();
+            setAudioMuted(next);
+            setAudioMessage(next ? "Muted." : "Unmuted.");
+          }}
+        >
+          {audioMuted ? "Unmute" : "Mute"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            audioRef.current?.stop();
+            setAudioMessage("Stopped.");
+          }}
+        >
+          Stop
+        </button>
+      </div>
+      {audioMessage ? (
+        <p aria-live="polite" style={{ marginTop: 4 }}>
+          {audioMessage}
+        </p>
+      ) : null}
     </main>
   );
 }
