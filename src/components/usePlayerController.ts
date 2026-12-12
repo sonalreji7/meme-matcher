@@ -73,6 +73,12 @@ export function usePlayerController(kiosk: boolean): PlayerView {
     cooldown: null,
     idle: null,
   });
+  // The live camera stream, kept across renders so it can be (re)attached
+  // whenever the <video> element mounts (see attach effect below). This is
+  // the fix for "black video after granting permission": getUserMedia often
+  // resolves while the player is still on a loading screen with no <video>
+  // in the DOM, so attaching there silently dropped the stream.
+  const activeStreamRef = useRef<MediaStream | null>(null);
 
   const settings = loadedPack?.settings ?? null;
 
@@ -110,6 +116,10 @@ export function usePlayerController(kiosk: boolean): PlayerView {
     cameraRef.current = camera;
     try {
       const handle = await camera.start();
+      // Keep the stream alive across renders; the attach effect below puts
+      // it on the <video> whenever that element is mounted (it is NOT
+      // mounted during requestingCamera/loadingModel screens).
+      activeStreamRef.current = handle.stream;
       const video = videoRef.current;
       if (video) {
         video.srcObject = handle.stream;
@@ -118,6 +128,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       handle.onEnded(() => {
         // Stream died (unplugged/revoked): stop the loop and surface the
         // camera-denied screen so the stall staff can fix + Retry (§9).
+        activeStreamRef.current = null;
         stopFrameLoop();
         cameraRef.current?.stop();
         const m = machineRef.current;
@@ -367,6 +378,21 @@ export function usePlayerController(kiosk: boolean): PlayerView {
     dispatchRef.current = dispatch;
   }, [startCamera, startModel, startPackLoad, playMeme, startFrameLoop, dispatch]);
 
+  /* Attach the live stream whenever <video> mounts (entering the stage).
+     Runs after every state change; cheap no-op when already attached.
+     This is what fixes the black-video-after-permission bug: the stream
+     is acquired during requestingCamera (no <video> in DOM yet) and must
+     be attached when ready/holding/revealing/cooldown first render it. */
+  useEffect(() => {
+    const video = videoRef.current;
+    const stream = activeStreamRef.current;
+    if (!video || !stream) return;
+    if (video.srcObject !== stream) {
+      video.srcObject = stream;
+      void video.play().catch(() => undefined);
+    }
+  }, [machine.state]);
+
   /* ---------------- public controls ---------------- */
 
   const start = useCallback(() => {
@@ -408,6 +434,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       stopFrameLoop();
       clearTimer("cooldown");
       clearTimer("idle");
+      activeStreamRef.current = null;
       cameraRef.current?.stop();
       faceRef.current?.close();
       audioRef.current?.dispose();
