@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { memeSchema, slugSchema } from "@/core/pack-schema";
 import { isAuthenticatedRequest } from "@/server/auth";
 import { getPackRepository } from "@/server/storage";
-import { UploadValidationError, validateUpload } from "@/server/validate-upload";
+import {
+  UploadValidationError,
+  readImageDimensions,
+  validateUpload,
+} from "@/server/validate-upload";
 
 /**
  * POST /api/admin/upload (multipart/form-data) — add/replace a meme.
@@ -53,6 +57,21 @@ export async function POST(request: Request) {
     memeInput = JSON.parse(memeJson) as unknown;
   } catch {
     return NextResponse.json({ error: "bad_meme_json" }, { status: 400 });
+  }
+
+  // The server derives image dimensions from the actual bytes; client-sent
+  // width/height are placeholders (the dashboard historically sent 0/0) and
+  // must neither be trusted nor allowed to fail an otherwise valid upload.
+  if (imageFile instanceof File) {
+    const header = new Uint8Array(await imageFile.slice(0, 64 * 1024).arrayBuffer());
+    const dims = readImageDimensions(header);
+    if (dims && typeof memeInput === "object" && memeInput !== null) {
+      (memeInput as { image?: { width?: unknown; height?: unknown } }).image = {
+        ...(memeInput as { image?: object }).image,
+        width: dims.width,
+        height: dims.height,
+      };
+    }
   }
 
   const parsed = memeSchema.safeParse(memeInput);

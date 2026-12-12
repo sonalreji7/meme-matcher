@@ -51,6 +51,79 @@ export function sniffImageType(bytes: Uint8Array): "png" | "jpeg" | "webp" | "gi
   return null;
 }
 
+/**
+ * Read pixel dimensions from the image header itself (PNG IHDR, JPEG SOF,
+ * WebP VP8/VP8L/VP8X, GIF logical screen descriptor). The server derives
+ * these from the uploaded bytes — it never trusts client-supplied values.
+ * Returns null for unrecognized/truncated headers.
+ */
+export function readImageDimensions(
+  bytes: Uint8Array,
+): { width: number; height: number } | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const type = sniffImageType(bytes);
+  if (type === "png") {
+    // IHDR is the first chunk: width @16, height @20 (big-endian u32).
+    if (bytes.length < 24) return null;
+    const width = view.getUint32(16, false);
+    const height = view.getUint32(20, false);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  if (type === "gif") {
+    if (bytes.length < 10) return null;
+    const width = view.getUint16(6, true);
+    const height = view.getUint16(8, true);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  if (type === "jpeg") {
+    // Walk segments until a Start-Of-Frame marker (C0–CF except C4/C8/CC).
+    let offset = 2; // skip SOI (FFD8)
+    while (offset + 9 < bytes.length) {
+      if (bytes[offset] !== 0xff) return null;
+      const marker = bytes[offset + 1];
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        const height = view.getUint16(offset + 5, false);
+        const width = view.getUint16(offset + 7, false);
+        return width > 0 && height > 0 ? { width, height } : null;
+      }
+      const segLen = view.getUint16(offset + 2, false);
+      if (segLen < 2) return null;
+      offset += 2 + segLen;
+    }
+    return null;
+  }
+  if (type === "webp") {
+    // RIFF/WEBP already sniffed. ChunkFourCC starts at offset 12.
+    if (bytes.length < 30) return null;
+    const fourcc = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+    if (fourcc === "VP8 ") {
+      // Lossy: frame tag(3) + magic(3) + dims(4) at offset 26; 14-bit values.
+      if (bytes.length < 30) return null;
+      if (bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) return null;
+      const width = view.getUint16(26, true) & 0x3fff;
+      const height = view.getUint16(28, true) & 0x3fff;
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    if (fourcc === "VP8L") {
+      // Lossless: signature(1) then 14-bit width-1/height-1 packed LE @21.
+      if (bytes.length < 25 || bytes[20] !== 0x2f) return null;
+      const bits = view.getUint32(21, true);
+      const width = (bits & 0x3fff) + 1;
+      const height = ((bits >> 14) & 0x3fff) + 1;
+      return { width, height };
+    }
+    if (fourcc === "VP8X") {
+      // Extended: 24-bit LE width-1/height-1 at offsets 24 and 27.
+      if (bytes.length < 30) return null;
+      const width = (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16)) + 1;
+      const height = (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16)) + 1;
+      return { width, height };
+    }
+    return null;
+  }
+  return null;
+}
+
 export function sniffAudioType(bytes: Uint8Array): "wav" | "mp3" | "ogg" | "m4a" | null {
   if (
     bytes.length >= 12 &&

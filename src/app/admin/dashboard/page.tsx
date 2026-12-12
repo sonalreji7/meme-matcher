@@ -29,6 +29,8 @@ interface Draft {
   image: File;
   audio: File | null;
   imageUrl: string;
+  imageWidth: number;
+  imageHeight: number;
   signature: number[] | null;
   status: "extracting" | "ready" | "no-face" | "missing-audio" | "too-large";
   id: string;
@@ -166,6 +168,8 @@ export default function AdminDashboardPage() {
           image,
           audio,
           imageUrl: URL.createObjectURL(image),
+          imageWidth: 0,
+          imageHeight: 0,
           signature: null,
           status: tooLarge ? "too-large" : audio ? "extracting" : "missing-audio",
           id: slugify(base),
@@ -191,6 +195,21 @@ export default function AdminDashboardPage() {
       }
 
       setDrafts((prev) => [...prev, ...newDrafts]);
+
+      // Measure real pixel dimensions (the pack schema requires > 0). The
+      // server re-derives them from the bytes, but send truthful values too.
+      for (const draft of newDrafts) {
+        try {
+          const bitmap = await createImageBitmap(draft.image);
+          const { width, height } = bitmap;
+          bitmap.close();
+          setDrafts((prev) =>
+            prev.map((d) => (d.key === draft.key ? { ...d, imageWidth: width, imageHeight: height } : d)),
+          );
+        } catch {
+          // Undecodable image: leave 0s — the server will report the real problem.
+        }
+      }
 
       // Extract signatures + durations.
       for (const draft of newDrafts) {
@@ -258,7 +277,11 @@ export default function AdminDashboardPage() {
           .map((t) => t.trim())
           .filter(Boolean),
         enabled: true,
-        image: { src: draft.image.name, width: 0, height: 0 },
+        image: {
+          src: draft.image.name,
+          width: draft.imageWidth || 1,
+          height: draft.imageHeight || 1,
+        },
         audio: { src: draft.audio.name, durationMs: draft.audioDurationMs || 1000 },
         signature: draft.signature,
       };
