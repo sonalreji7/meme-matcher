@@ -176,6 +176,39 @@ describe("pickMeme (PROJECT §6, v2 semantics)", () => {
     expect(first).toBeDefined();
   });
 
+  it("appearance attributes break expression ties softly (never a veto)", () => {
+    // Two memes with the SAME expression signature: appearance decides.
+    const sig = zeros({ 0: 0.7, 6: 0.6, 7: 0.1 });
+    const bearded: MatchableMeme = { id: "bearded", signature: sig, attributes: { beard: true } };
+    const clean: MatchableMeme = { id: "clean", signature: sig, attributes: { beard: false } };
+    const s = settings({ topK: 1, maxDistance: 10, attributeWeight: 0.06 });
+    const v = zeros({ 0: 0.7, 6: 0.6, 7: 0.1 });
+    expect(pickMeme(v, [bearded, clean], s, { visitorAttributes: { beard: true } })?.id).toBe(
+      "bearded",
+    );
+    expect(pickMeme(v, [bearded, clean], s, { visitorAttributes: { beard: false } })?.id).toBe(
+      "clean",
+    );
+    // Unknown visitor appearance → pure expression ranking (tie → either).
+    expect(pickMeme(v, [bearded, clean], s)?.id).toBeDefined();
+    // attributeWeight 0 disables appearance entirely.
+    const off = settings({ topK: 1, maxDistance: 10, attributeWeight: 0 });
+    expect(
+      pickMeme(v, [bearded, clean], off, { visitorAttributes: { beard: true } }),
+    ).not.toBeNull();
+  });
+
+  it("untagged memes are never penalized (legacy packs)", () => {
+    const tagged = meme("tagged", zeros({ 0: 0.7, 6: 0.6 }));
+    (tagged as MatchableMeme).attributes = { beard: true };
+    const untagged = meme("untagged", zeros({ 0: 0.7, 6: 0.6 }));
+    const s = settings({ topK: 1, maxDistance: 10, attributeWeight: 0.5 });
+    const picked = pickMeme(zeros({ 0: 0.7, 6: 0.6 }), [tagged, untagged], s, {
+      visitorAttributes: { beard: false },
+    });
+    expect(picked?.id).toBe("untagged");
+  });
+
   it("distance 0 to a meme always wins when topK=1 regardless of seed", () => {
     const s = settings({ topK: 1, maxDistance: 10 });
     const v = zeros({ 0: 0.7, 6: 0.6, 7: 0.1 });

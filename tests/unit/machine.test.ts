@@ -65,7 +65,11 @@ describe("machine: happy path (PROJECT §5)", () => {
     m = reduce(m, { type: "MATCHED", meme: { id: "shocked-1" } });
     expect(m.state).toBe("revealing");
     expect(m.ctx.currentMemeId).toBe("shocked-1");
-    expect(m.actions).toEqual([{ type: "playMemeAudio", memeId: "shocked-1" }]);
+    // Lock-in: detection stops and audio starts in the same transition.
+    expect(m.actions).toEqual([
+      { type: "stopFrames" },
+      { type: "playMemeAudio", memeId: "shocked-1" },
+    ]);
     m = reduce(m, { type: "AUDIO_ENDED" });
     expect(m.state).toBe("cooldown");
     m = reduce(m, { type: "COOLDOWN_DONE" });
@@ -82,12 +86,27 @@ describe("machine: happy path (PROJECT §5)", () => {
     expect(m.ctx.lastVector).toBeNull();
   });
 
-  it("a new expressive frame during cooldown resets to holding", () => {
+  it("frames during revealing and cooldown are ignored — the reveal locks until it has played", () => {
     let m = toReady();
     m = reduce(m, { type: "FRAME", vector: vec });
     m = reduce(m, { type: "MATCHED", meme: { id: "x" } });
+    expect(m.state).toBe("revealing");
+    // Face still pulled during the reveal: must NOT advance or re-match.
+    m = reduce(m, { type: "FRAME", vector: vec });
+    expect(m.state).toBe("revealing");
+    expect(m.ctx.currentMemeId).toBe("x");
     m = reduce(m, { type: "AUDIO_ENDED" });
     expect(m.state).toBe("cooldown");
+    // Regression (the strobe loop): an expressive frame during cooldown
+    // used to skip straight back to holding, so one pulled face flashed
+    // match after match without ever playing a clip through.
+    m = reduce(m, { type: "FRAME", vector: vec });
+    expect(m.state).toBe("cooldown");
+    expect(m.ctx.currentMemeId).toBe("x");
+    // Only COOLDOWN_DONE releases the lock — then a fresh hold is needed.
+    m = reduce(m, { type: "COOLDOWN_DONE" });
+    expect(m.state).toBe("ready");
+    expect(m.ctx.currentMemeId).toBeNull();
     m = reduce(m, { type: "FRAME", vector: vec });
     expect(m.state).toBe("holding");
   });

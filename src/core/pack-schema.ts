@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { personAttributesSchema } from "./appearance";
 import { settingsSchema, type PartialSettings } from "./settings";
 
 /**
@@ -67,6 +68,14 @@ export const memeSchema = z.object({
   /** The spoken line; also shown as the reveal subtitle. */
   caption: z.string().min(1),
   tags: z.array(z.string()).default([]),
+  /**
+   * Person-appearance tags for matching (skin tone, beard, mustache,
+   * glasses, hairstyle) — see core/appearance.ts. OPTIONAL: memes
+   * without it match on expression alone, exactly as before. When
+   * present, mismatches only nudge the ranking (soft penalty scaled by
+   * settings.attributeWeight), never veto a match.
+   */
+  attributes: personAttributesSchema.optional(),
   enabled: z.boolean().default(true),
   image: imageSchema,
   audio: audioSchema,

@@ -196,3 +196,49 @@ Source of truth with `project.md`. Append 3–6 lines after each step (PROJECT �
 ## Next
 - Release 2: Step 18 Blob driver (+ migration, mocked-SDK tests, no deploy),
   19 deploy docs, 20 share/QR, 21 play counts, 22 credits, 23 device matrix.
+
+## Post-v1.0.0 fixes + appearance matching (flagged as v1.1.0, localhost-safe)
+- Reveal lock-in: MATCHED now stops frame detection (`stopFrames`) and the
+  reveal holds until the clip has played AND `minRevealMs` (default 2000) has
+  elapsed (cap 10 s); cooldown no longer strobes back to holding on a pulled
+  face. Fixes "match flashes, audio never plays."
+- Media URLs: pack client resolves against `/api/media/<packId>/` (fs driver
+  route) instead of static `/packs/` — dashboard uploads were 404ing.
+- Service worker v3: app JS is network-first (cache = offline fallback only),
+  so fixes can't be masked by a stale cache-first bundle.
+- Appearance attributes (skinTone fair/medium/tan/deep, beard, mustache,
+  glasses, hairStyle bald/short/long/bun/curly/straight): pixel heuristics at
+  MediaPipe landmarks (`src/core/appearance.ts`), majority-smoothed live;
+  memes carry optional tags, matcher adds a soft penalty
+  (`attributeWeight`, default 0.06, 0 = expression-only). Untagged memes
+  behave exactly as before. Admin: auto-detected tags on upload + inline
+  tagging of existing memes via `PATCH /api/admin/pack {id, attributes}`.
+- Step 20 (share card + QR) PARKED as the last optional on/off extra — after
+  the public-Vercel release ships and only if wanted.
+
+## How to test (v1.1.0)
+- `npm run typecheck && npm run lint && npm test` — 103 tests green.
+- Player: pull a face → hold → reveal stays until the clip finishes playing,
+  then cooldown → ready (no strobing). Press D (admin) to see detected
+  appearance + nearest 3.
+- `/admin/dashboard`: tag a meme's appearance inline; test panel shows
+  "Detected: …" live.
+
+## Next (Release 2)
+- Step 18 Blob driver implemented (`STORAGE_DRIVER=blob`, fs driver untouched
+  for the stall laptop), then Step 19 Vercel deploy. Step 20 parked (above).
+
+## Release 2 prep — Vercel Blob driver (Step 18) + deploy config (Step 19)
+- Added `BlobPackRepository` behind the existing `PackRepository` interface:
+  deterministic `packs/<id>/pack.json` + `packs/<id>/media/<file>` pathnames,
+  absolute public media URLs stored in pack.json, stale-media cleanup on
+  replace/remove, and injected-store unit tests. `STORAGE_DRIVER=blob`
+  selects it; default remains `fs`, so localhost/stall behaviour is unchanged.
+- CSP now allows only `https://*.public.blob.vercel-storage.com` for meme
+  `img-src`/`media-src`; service worker v4 caches Blob media cache-first for
+  offline replay after first load.
+- Added `vercel.json`, `.vercelignore`, env documentation, and an idempotent
+  fs→Blob migration script (`scripts/migrate-pack-to-blob.ts`, with
+  `--dry-run`) plus `docs/vercel-deploy.md`. Actual Vercel project/Blob store
+  creation and pack migration still require the owner's Vercel account/token.
+- Step 20 (share card + QR) remains parked as the last optional on/off extra.

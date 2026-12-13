@@ -235,10 +235,14 @@ export function reduce(
         return stay();
       }
       if (event.type === "MATCHED") {
+        // Lock-in: stop frame detection NOW. The reveal (image + audio)
+        // owns the screen until the clip has played out and the floor
+        // elapsed (controller dispatches AUDIO_ENDED). Running face
+        // detection through a reveal made matches flash and loop.
         return {
           state: "revealing",
           ctx: { ...nextCtx, currentMemeId: event.meme.id },
-          actions: [{ type: "playMemeAudio", memeId: event.meme.id }],
+          actions: [{ type: "stopFrames" }, { type: "playMemeAudio", memeId: event.meme.id }],
         };
       }
       if (event.type === "PACK_FAIL") return go("errPack");
@@ -246,6 +250,9 @@ export function reduce(
     }
 
     case "revealing": {
+      // Locked: frames are dropped (detection is stopped anyway), and
+      // only AUDIO_ENDED — dispatched by the controller after the clip
+      // finished/failed AND the min-reveal floor elapsed — advances.
       if (event.type === "AUDIO_ENDED") {
         return go("cooldown", [{ type: "startCooldown" }]);
       }
@@ -263,14 +270,10 @@ export function reduce(
           ],
         };
       }
-      if (event.type === "FRAME" && event.vector) {
-        // Next face during cooldown resets the flow (PROJECT §10).
-        return {
-          state: "holding",
-          ctx: { ...nextCtx, lastVector: event.vector },
-          actions: [{ type: "resetHold" }, { type: "stopAudio" }],
-        };
-      }
+      // Frames during cooldown are IGNORED — this used to skip straight
+      // back to holding, so the visitor's still-pulled face instantly
+      // re-matched and reveals strobed forever. The next match can only
+      // start after COOLDOWN_DONE returns us to ready (and a fresh hold).
       return stay();
     }
 

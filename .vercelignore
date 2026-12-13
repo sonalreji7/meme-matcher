@@ -1,0 +1,10 @@
+# Local-only artifacts never deployed (stall laptop state, backups, tools)
+data/
+backups/
+.env.local
+*.log
+process_mp4s.py
+.claude/
+node_modules/
+.next/
+.git/

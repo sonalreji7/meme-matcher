@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { initialMachineState, reduce, type MachineState, type PlayerEvent } from "@/core/machine";
 import {
+  appearanceDistance,
   distance,
   expressiveness,
   matchPercentFor,
@@ -10,6 +11,10 @@ import {
   prepareVector,
   rankMemes,
 } from "@/core/matcher";
+import {
+  smoothAttributes,
+  type PersonAttributes,
+} from "@/core/appearance";
 import {
   selectTrackedFace,
   type DetectedFaceCandidate,
@@ -57,6 +62,12 @@ export interface PlayerView {
   pack: LoadedPack | null;
   settings: Settings | null;
   liveVector: FeatureVector | null;
+  /**
+   * Visitor's detected appearance (skin tone, beard, mustache, glasses,
+   * hairstyle), temporally smoothed. Sparse = fields not yet judged.
+   * Drives the soft appearance penalty in matching; shown in debug.
+   */
+  liveAttributes: PersonAttributes;
   /** Nearest 3 memes for the debug overlay (admin only, Step 12). */
   nearestDebug: Array<{ id: string; title: string; distance: number }>;
 }
@@ -69,6 +80,14 @@ export const HINT_ROTATE_MS = 6000;
 export const CAMERA_TIMEOUT_MS = 15_000;
 export const MODEL_TIMEOUT_MS = 30_000;
 export const PACK_TIMEOUT_MS = 20_000;
+
+/**
+ * Hard ceiling on a single reveal (see playMeme): whatever the audio
+ * does — hang, stall, lie about durationMs — the reveal ends by this
+ * long and the stall moves on. Clip durations are capped at 6 s by the
+ * pack schema, so this only fires on a broken stream.
+ */
+export const REVEAL_CAP_MS = 10_000;
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -98,6 +117,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
   const [trackedBounds, setTrackedBounds] = useState<NormalizedBounds | null>(null);
   const [muted, setMuted] = useState(false);
   const [liveVector, setLiveVector] = useState<FeatureVector | null>(null);
+  const [liveAttributes, setLiveAttributes] = useState<PersonAttributes>({});
 
   // Mutable controller internals (services, timers, hold bookkeeping).
   // Written in callbacks/effects only — never during render.
@@ -131,6 +151,12 @@ export function usePlayerController(kiosk: boolean): PlayerView {
   const baselineSamplesRef = useRef(0);
   // Last tracked face bounds (selection hysteresis across frames/people).
   const trackedBoundsRef = useRef<NormalizedBounds | null>(null);
+  // Appearance reads per frame (skin tone/beard/...). Pixel heuristics
+  // flicker with pose/light, so the matcher consumes a majority-smoothed
+  // read over the last ~15 frames (smoothAttributes in core/appearance).
+  const attributeHistoryRef = useRef<PersonAttributes[]>([]);
+  // Visitor's current smoothed appearance, for pickMeme/rankMemes calls.
+  const visitorAttributesRef = useRef<PersonAttributes>({});
   // Bumped on every start/cancel/retry: a loader that resolves after the
   // user cancelled (or after a timeout already failed the flow) must not
   // dispatch into a state it no longer belongs to.
@@ -236,9 +262,17 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       loadedPackRef.current = loaded;
       settingsRef.current = loaded.settings;
       setLoadedPack(loaded);
-      ensureAudio().prefetch(
-        loaded.pack.memes.slice(0, 5).map((m) => loaded.mediaUrl(m.audio.src)),
-      );
+      // Warm the whole pack (stall-sized, local network): every clip +
+      // every still, so a reveal never waits on the network or paints a
+      // blank/broken image while its file downloads.
+      const enabled = loaded.pack.memes.filter((m) => m.enabled);
+      ensureAudio().prefetch(enabled.map((m) => loaded.mediaUrl(m.audio.src)));
+      if (typeof Image !== "undefined") {
+        for (const m of enabled) {
+          const img = new Image();
+          img.src = loaded.mediaUrl(m.image.src);
+        }
+      }
       dispatchRef.current({ type: "PACK_OK" });
     } catch {
       if (generationRef.current !== gen) return;
@@ -255,24 +289,81 @@ export function usePlayerController(kiosk: boolean): PlayerView {
         0,
         32,
       );
-      try {
-        await svc.play(loaded.mediaUrl(meme.audio.src));
-      } catch {
-        // Audio failure must never block the reveal flow: treat as ended.
+      // Reveal timing guarantee ("wait till it is shown and executed,
+      // after which move to the next"): the reveal stays up until BOTH
+      // the clip has finished/failed AND a floor has elapsed — the
+      // longer of minRevealMs and the clip's declared durationMs, capped
+      // so a hung stream or a lying duration can never trap the stall.
+      // Audio failure (404, autoplay block) still respects the floor:
+      // the visitor must actually SEE the match. Generation-guarded so
+      // a stale play (cancelled/replaced) can never dispatch into a
+      // later reveal — the reducer also ignores AUDIO_ENDED outside
+      // 'revealing', so this is belt-and-braces.
+      const gen = generationRef.current;
+      const floorMs = Math.min(
+        Math.max(settingsRef.current?.minRevealMs ?? 2000, meme.audio.durationMs),
+        REVEAL_CAP_MS,
+      );
+      const audioDone = svc
+        .play(loaded.mediaUrl(meme.audio.src))
+        .then(
+          () => undefined,
+          () => undefined, // error still settles: floor + cap govern timing
+        );
+      await Promise.race([
+        Promise.all([
+          audioDone,
+          new Promise<void>((resolve) => window.setTimeout(resolve, floorMs)),
+        ]),
+        new Promise<void>((resolve) => window.setTimeout(resolve, REVEAL_CAP_MS)),
+      ]);
+      if (generationRef.current !== gen) return;
+      if (
+        machineRef.current.state === "revealing" &&
+        machineRef.current.ctx.currentMemeId === meme.id
+      ) {
+        dispatchRef.current({ type: "AUDIO_ENDED" });
       }
-      dispatchRef.current({ type: "AUDIO_ENDED" });
     },
     [ensureAudio],
   );
 
   /* ---------------- frame handling ---------------- */
 
-  const handleFrame = useCallback((raw: FeatureVector | null) => {
-    const s = settingsRef.current;
-    const m = machineRef.current;
-    if (!s) {
-      setLiveVector(raw);
-      setFacePresent(raw !== null);
+  const handleFrame = useCallback(
+    (raw: FeatureVector | null, rawAttributes?: PersonAttributes | null) => {
+      const s = settingsRef.current;
+      const m = machineRef.current;
+      if (!s) {
+        setLiveVector(raw);
+        setFacePresent(raw !== null);
+        return;
+      }
+
+      // Appearance: fold this frame's read into the smoothing window and
+      // expose the majority read. Runs even on neutral frames (a calm
+      // face still shows beard/glasses/skin perfectly well) — but NEVER
+      // during revealing/cooldown (locked; the frame loop is stopped
+      // there anyway, this is belt-and-braces).
+      if (
+        rawAttributes &&
+        m.state !== "revealing" &&
+        m.state !== "cooldown"
+      ) {
+        const hist = attributeHistoryRef.current;
+        hist.push(rawAttributes);
+        if (hist.length > 30) hist.splice(0, hist.length - 30);
+        const smoothed = smoothAttributes(hist);
+        visitorAttributesRef.current = smoothed;
+        setLiveAttributes(smoothed);
+      }
+
+    // Reveal lock-in (defence in depth — the reducer also ignores frames
+    // here, and stopFrames halts detection on MATCHED): while a meme is
+    // on screen (revealing) or resting (cooldown), a still-pulled face
+    // must NOT anchor a new hold. Without this the controller re-matched
+    // the same expression the instant the previous flash ended.
+    if (m.state === "revealing" || m.state === "cooldown") {
       return;
     }
 
@@ -321,7 +412,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       return;
     }
 
-    if (m.state === "ready" || m.state === "attract" || m.state === "cooldown") {
+    if (m.state === "ready" || m.state === "attract") {
       anchorRef.current = [...prepared];
       holdStartRef.current = performance.now();
       setHoldProgress(0);
@@ -352,9 +443,17 @@ export function usePlayerController(kiosk: boolean): PlayerView {
         if (loaded) {
           const meme = pickMeme(prepared, loaded.pack.memes, s, {
             recentIds: recentRef.current,
+            visitorAttributes: visitorAttributesRef.current,
           });
           if (meme) {
-            const nearestDist = distance(prepared, meme.signature, s);
+            // Match % reflects the SAME appearance-adjusted distance the
+            // ranking used (expression + soft attribute penalty).
+            const nearestDist = appearanceDistance(
+              prepared,
+              meme,
+              visitorAttributesRef.current,
+              s,
+            );
             setMatchPercent(matchPercentFor(nearestDist, s.maxDistance));
             setHoldProgress(null);
             anchorRef.current = null;
@@ -381,12 +480,22 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       // Select ONE tracked face (hysteresis prevents flicker between
       // people) and feed only its vector to the matcher; draw its box.
       const detected = face.detectFacesForVideo(video, performance.now());
-      const candidates: DetectedFaceCandidate<FeatureVector>[] = detected
+      // Payload carries BOTH the expression vector and the appearance read
+      // for the tracked face, so selection moves them together.
+      const candidates: DetectedFaceCandidate<{
+        vector: FeatureVector;
+        attributes: PersonAttributes;
+      }>[] = detected
         .filter((f) => f.bounds)
-        .map((f) => ({ bounds: f.bounds!, payload: f.vector }));
+        .map((f) => ({
+          bounds: f.bounds!,
+          payload: { vector: f.vector, attributes: f.attributes },
+        }));
       const selected =
         candidates.length > 0 ? selectTrackedFace(candidates, trackedBoundsRef.current) : null;
-      const vec = selected?.payload ?? detected[0]?.vector ?? null;
+      const picked = selected?.payload;
+      const vec = picked?.vector ?? detected[0]?.vector ?? null;
+      const attrs = picked?.attributes ?? detected[0]?.attributes ?? null;
 
       if (selected?.bounds) {
         trackedBoundsRef.current = selected.bounds;
@@ -398,10 +507,10 @@ export function usePlayerController(kiosk: boolean): PlayerView {
 
       if (machineRef.current.state === "attract") {
         const s = settingsRef.current;
-        if (vec && (!s || expressiveness(vec) >= 0.15)) handleFrame(vec);
+        if (vec && (!s || expressiveness(vec) >= 0.15)) handleFrame(vec, attrs);
         return;
       }
-      handleFrame(vec);
+      handleFrame(vec, attrs);
     };
     rafRef.current = requestAnimationFrame(tick);
   }, [handleFrame, stopFrameLoop]);
@@ -558,14 +667,14 @@ export function usePlayerController(kiosk: boolean): PlayerView {
 
   const nearestDebug = useMemo<PlayerView["nearestDebug"]>(() => {
     if (!liveVector || !loadedPack || !settings) return [];
-    return rankMemes(liveVector, loadedPack.pack.memes, settings)
+    return rankMemes(liveVector, loadedPack.pack.memes, settings, undefined, liveAttributes)
       .slice(0, 3)
       .map((s) => ({
         id: s.meme.id,
         title: (s.meme as Meme).title ?? s.meme.id,
         distance: s.distance,
       }));
-  }, [liveVector, loadedPack, settings]);
+  }, [liveVector, loadedPack, settings, liveAttributes]);
 
   const currentMeme = useMemo<Meme | null>(() => {
     const id = machine.ctx.currentMemeId;
@@ -592,6 +701,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       pack: loadedPack,
       settings,
       liveVector,
+      liveAttributes,
       nearestDebug,
     }),
     [
@@ -609,6 +719,7 @@ export function usePlayerController(kiosk: boolean): PlayerView {
       loadedPack,
       settings,
       liveVector,
+      liveAttributes,
       nearestDebug,
     ],
   );

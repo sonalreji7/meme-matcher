@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySessionToken } from "@/server/auth";
+import { buildCsp } from "@/lib/csp";
 
 /**
  * Next.js 16 Proxy (formerly Middleware — see
@@ -28,26 +29,8 @@ import { SESSION_COOKIE, verifySessionToken } from "@/server/auth";
 const PAGE_EXCLUDED_PREFIXES = ["/api/", "/_next/", "/mediapipe/"];
 const PAGE_EXCLUDED_PATHS = new Set(["/favicon.ico", "/sw.js"]);
 
-function buildCsp(nonce: string): string {
-  const isDev = process.env.NODE_ENV === "development";
-  return [
-    "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'${
-      isDev ? " 'unsafe-eval'" : ""
-    }`,
-    "worker-src 'self' blob:",
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' blob: data:",
-    "media-src 'self' blob: data:",
-    "font-src 'self' data:",
-    "connect-src 'self'",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-    "upgrade-insecure-requests",
-  ].join("; ");
-}
+// buildCsp lives in @/lib/csp (media-src also allows the Vercel Blob host
+// for STORAGE_DRIVER=blob meme media; unit-tested there).
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -79,7 +62,7 @@ export function proxy(request: NextRequest) {
   if (!isPage) return NextResponse.next();
 
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-  const csp = buildCsp(nonce);
+  const csp = buildCsp(nonce, process.env.NODE_ENV === "development");
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);

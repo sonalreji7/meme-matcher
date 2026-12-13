@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { PersonAttributes } from "@/core/appearance";
 import { parsePack, type Pack } from "@/core/pack-schema";
 import type { PartialSettings } from "@/core/settings";
 import type { PackRepository, PutMemeInput } from "./types";
@@ -149,6 +150,14 @@ export class FsPackRepository implements PackRepository {
   async setMemeEnabled(id: string, enabled: boolean): Promise<Pack> {
     const pack = await this.readPackOrSeed();
     const memes = pack.memes.map((m) => (m.id === id ? { ...m, enabled } : m));
+    return this.writePack({ ...pack, memes });
+  }
+
+  async setMemeAttributes(id: string, attributes: PersonAttributes): Promise<Pack> {
+    const pack = await this.readPackOrSeed();
+    const memes = pack.memes.map((m) =>
+      m.id === id ? { ...m, attributes: { ...m.attributes, ...attributes } } : m,
+    );
     return this.writePack({ ...pack, memes });
   }
 

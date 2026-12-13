@@ -1,3 +1,4 @@
+import { attributePenalty, type PersonAttributes } from "./appearance";
 import type { FeatureVector } from "./pack-schema";
 import { DEFAULT_SETTINGS, type Settings } from "./settings";
 
@@ -39,6 +40,32 @@ export interface MatchableMeme {
   id: string;
   enabled?: boolean;
   signature: readonly number[];
+  /**
+   * Person-appearance tags (skin tone, beard, mustache, glasses,
+   * hairstyle). Optional — untagged memes are never penalized, so packs
+   * written before appearance matching behave exactly as before.
+   */
+  attributes?: PersonAttributes;
+}
+
+/**
+ * Appearance-adjusted distance: expression distance plus a soft penalty
+ * for tagged attributes that disagree with the visitor's detected
+ * appearance. `attributeWeight` (settings) scales it; 0 or unknown
+ * attributes on either side = pure expression distance. Exported so the
+ * controller's match % uses the same number ranking used.
+ */
+export function appearanceDistance<M extends MatchableMeme>(
+  vec: FeatureVector,
+  meme: M,
+  visitor: PersonAttributes | null | undefined,
+  settings: Settings,
+  scorer: Scorer = blendedScorer,
+): number {
+  const expr = scorer(vec, meme.signature, settings.weights, settings.patternWeight);
+  const w = settings.attributeWeight ?? 0;
+  if (w <= 0 || !visitor || !meme.attributes) return expr;
+  return expr + w * attributePenalty(visitor, meme.attributes);
 }
 
 export type Scorer = (
@@ -197,12 +224,13 @@ export function rankMemes<M extends MatchableMeme>(
   memes: readonly M[],
   settings: Settings,
   scorer: Scorer = blendedScorer,
+  visitorAttributes?: PersonAttributes | null,
 ): ScoredMeme<M>[] {
   return memes
     .filter((m) => m.enabled !== false)
     .map((meme) => ({
       meme,
-      distance: scorer(vec, meme.signature, settings.weights, settings.patternWeight),
+      distance: appearanceDistance(vec, meme, visitorAttributes, settings, scorer),
     }))
     .sort((x, y) => x.distance - y.distance);
 }
@@ -210,6 +238,8 @@ export function rankMemes<M extends MatchableMeme>(
 export interface PickOptions {
   /** Ids played most recently, most-recent-first. */
   recentIds?: readonly string[];
+  /** Visitor's detected appearance (soft tie-breaker; see appearanceDistance). */
+  visitorAttributes?: PersonAttributes | null;
   /** Seedable RNG returning [0,1). Defaults to Math.random. */
   random?: () => number;
   scorer?: Scorer;
@@ -231,7 +261,7 @@ export function pickMeme<M extends MatchableMeme>(
 ): M | null {
   const scorer = opts.scorer ?? blendedScorer;
   const random = opts.random ?? Math.random;
-  const ranked = rankMemes(vec, memes, settings, scorer);
+  const ranked = rankMemes(vec, memes, settings, scorer, opts.visitorAttributes);
   if (ranked.length === 0) return null;
 
   const nearest = ranked[0];

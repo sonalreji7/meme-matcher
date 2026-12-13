@@ -39,6 +39,36 @@ describe("pack schema (PROJECT §7 / Step 2)", () => {
     }
   });
 
+  it("accepts appearance attributes; untagged memes stay valid (backward compatible)", () => {
+    const tagged = safeParsePack(
+      validPack({
+        memes: [
+          validMeme({
+            attributes: {
+              skinTone: "tan",
+              beard: true,
+              mustache: false,
+              glasses: true,
+              hairStyle: "bun",
+            },
+          }),
+        ],
+      }),
+    );
+    expect(tagged.success).toBe(true);
+    if (tagged.success) {
+      expect(tagged.pack.memes[0]?.attributes?.skinTone).toBe("tan");
+      expect(tagged.pack.memes[0]?.attributes?.hairStyle).toBe("bun");
+    }
+    // No attributes key at all (every existing pack): still valid.
+    expect(safeParsePack(validPack()).success).toBe(true);
+    // Invalid attribute values are rejected.
+    const bad = safeParsePack(
+      validPack({ memes: [validMeme({ attributes: { skinTone: "green" } })] }),
+    );
+    expect(bad.success).toBe(false);
+  });
+
   it("fails: wrong signature length", () => {
     const pack = validPack({
       memes: [validMeme({ signature: FEATURE_NAMES.slice(0, 13).map(() => 0.1) })],

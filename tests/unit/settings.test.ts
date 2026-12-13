@@ -12,6 +12,9 @@ describe("settings defaults (PROJECT §6 / Step 2, matcher v2 calibration)", () 
     expect(DEFAULT_SETTINGS.recentSkip).toBe(8);
     expect(DEFAULT_SETTINGS.maxDistance).toBe(0.95);
     expect(DEFAULT_SETTINGS.cooldownMs).toBe(800);
+    // Reveal floor: a match must stay on screen long enough to be seen
+    // even when its clip errors or is very short (the "flash" bug).
+    expect(DEFAULT_SETTINGS.minRevealMs).toBe(2000);
     expect(DEFAULT_SETTINGS.idleResetMs).toBe(20_000);
     expect(DEFAULT_SETTINGS.weights).toHaveLength(14);
     // v2 identity-weighted defaults (not all 1 — blink is noise, jaw/smile lead).
@@ -20,6 +23,9 @@ describe("settings defaults (PROJECT §6 / Step 2, matcher v2 calibration)", () 
     expect(DEFAULT_SETTINGS.weights[7]).toBeGreaterThan(1); // mouthSmile
     expect(DEFAULT_SETTINGS.patternWeight).toBe(0.65);
     expect(DEFAULT_SETTINGS.baselineCalibration).toBe(1.5);
+    // Appearance attributes (skin tone/beard/mustache/glasses/hair) are a
+    // soft tie-breaker by default; 0 = expression-only.
+    expect(DEFAULT_SETTINGS.attributeWeight).toBe(0.06);
   });
 
   it("resolveSettings({}) equals defaults; partial overrides merge", () => {

@@ -112,6 +112,86 @@ test.describe("player", () => {
     await context.close();
   });
 
+  test("uploaded media is served at the player URL, not /packs/ (flash-bug regression)", async ({
+    browser,
+  }) => {
+    // Regression: the player resolved media against static /packs/<id>/
+    // while dashboard uploads live in data/packs/<id>/ served only by
+    // /api/media/[...path] — every upload 404'd, audio errored instantly,
+    // and reveals flashed past unseen. This test uploads a real meme via
+    // the admin API, then asserts BOTH URLs the player/admin would use
+    // resolve with the sniffed content types.
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const login = await page.request.post("/api/admin/login", {
+      data: { password: process.env.E2E_ADMIN_PASSWORD ?? "e2e-test-password" },
+    });
+    expect(login.ok()).toBeTruthy();
+
+    // Minimal valid PNG 600x600 (magic + IHDR dims) and WAV (RIFF/WAVE).
+    const png = Buffer.alloc(96);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    png.writeUInt32BE(13, 8);
+    png.write("IHDR", 12, "ascii");
+    png.writeUInt32BE(600, 16);
+    png.writeUInt32BE(600, 20);
+    const wav = Buffer.alloc(80);
+    wav.write("RIFF", 0, "ascii");
+    wav.writeUInt32LE(72, 4);
+    wav.write("WAVE", 8, "ascii");
+    wav.write("fmt ", 12, "ascii");
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(22050, 24);
+    wav.writeUInt32LE(22050 * 2, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write("data", 36, "ascii");
+    wav.writeUInt32LE(32, 40);
+
+    const meme = {
+      id: "e2e-media-check",
+      title: "Media Check",
+      film: "Test Film",
+      caption: "can you hear me",
+      tags: [],
+      enabled: true,
+      image: { src: "e2e-media-check.png", width: 600, height: 600 },
+      audio: { src: "e2e-media-check.wav", durationMs: 1000 },
+      signature: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    };
+    const up = await page.request.post("/api/admin/upload", {
+      multipart: {
+        image: { name: "e2e-media-check.png", mimeType: "image/png", buffer: png },
+        audio: { name: "e2e-media-check.wav", mimeType: "audio/wav", buffer: wav },
+        meme: JSON.stringify(meme),
+        replace: "1",
+      },
+    });
+    expect(up.ok(), await up.text()).toBeTruthy();
+
+    // The exact URLs the player resolves (pack-client mediaBase) and the
+    // admin dashboard uses (repo.mediaUrl) must both serve the bytes.
+    for (const [path, type] of [
+      ["/api/media/sample/e2e-media-check.png", "image/png"],
+      ["/api/media/sample/e2e-media-check.wav", "audio/wav"],
+      ["/api/admin/pack", "application/json"],
+    ] as const) {
+      const res = await page.request.get(path);
+      expect(res.ok(), `${path} -> ${res.status()}`).toBeTruthy();
+      expect(res.headers()["content-type"] ?? "").toContain(type);
+    }
+    const adminPack = (await (await page.request.get("/api/admin/pack")).json()) as {
+      memes: Array<{ id: string; imageUrl?: string; audioUrl?: string }>;
+    };
+    const stored = adminPack.memes.find((m) => m.id === "e2e-media-check");
+    expect(stored?.imageUrl).toBe("/api/media/sample/e2e-media-check.png");
+    expect(stored?.audioUrl).toBe("/api/media/sample/e2e-media-check.wav");
+
+    await context.close();
+  });
+
   test("keyboard: Space starts from intro", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: /meme matcher/i })).toBeVisible();

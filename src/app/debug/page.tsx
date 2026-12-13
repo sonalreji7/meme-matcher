@@ -226,7 +226,7 @@ export default function DebugPage() {
               await svc.unlock();
               setAudioMessage(`Playing ${id}…`);
               try {
-                await svc.play(`/packs/sample/${id}.wav`);
+                await svc.play(`/api/media/sample/${id}.wav`);
                 setAudioMessage(`Finished ${id}.`);
               } catch (err) {
                 setAudioMessage(err instanceof Error ? err.message : "Audio failed.");

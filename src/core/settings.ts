@@ -81,6 +81,14 @@ export const settingsSchema = z.object({
   maxDistance: finiteNonNegative.default(0.95),
   /** Pause after a reveal before returning to ready, ms. */
   cooldownMs: z.number().int().min(0).default(800),
+  /**
+   * Minimum time a reveal stays on screen (image + caption), ms — even if
+   * the clip errors, is missing, or is shorter than this. The reveal ends
+   * when BOTH the audio has finished (or failed) AND this floor has
+   * elapsed, so a matched meme is never a sub-second flash. A hard cap
+   * (see revealCapMs) guards against a hung stream.
+   */
+  minRevealMs: z.number().int().min(0).max(10_000).default(2000),
   /** Kiosk mode: idle time in ready before attract, ms. */
   idleResetMs: z.number().int().min(0).default(20_000),
   /** Per-feature weights for weighted distance. */
@@ -102,6 +110,16 @@ export const settingsSchema = z.object({
   baselineCalibration: z.number().min(0).max(3).default(1.5),
   /** Seconds of neutral face sampled for baseline calibration at ready. */
   baselineSeconds: z.number().min(0).max(10).default(1.5),
+  /**
+   * Appearance-match strength (skin tone / beard / mustache / glasses /
+   * hairstyle — core/appearance.ts). Added to the expression distance as
+   * `attributeWeight × Σ per-attribute mismatch (0..~4.6)`. Default 0.06:
+   * a full beard-vs-clean mismatch adds ≈0.06 (a nudge between two
+   * equally-expressive memes), four mismatches ≈0.28. 0 disables
+   * appearance matching entirely (expression-only, legacy behaviour).
+   * Untagged memes and unknown visitor attributes never penalize.
+   */
+  attributeWeight: z.number().min(0).max(1).default(0.06),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;

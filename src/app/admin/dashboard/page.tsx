@@ -3,6 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Meme, Pack } from "@/core/pack-schema";
+import {
+  ATTRIBUTE_LABELS,
+  HAIR_STYLES,
+  SKIN_TONES,
+  describeAttributes,
+  smoothAttributes,
+  type PersonAttributes,
+} from "@/core/appearance";
 import { prepareVector, rankMemes } from "@/core/matcher";
 import { resolveSettings } from "@/core/settings";
 import { validatePackData } from "@/core/validate-pack";
@@ -32,6 +40,8 @@ interface Draft {
   imageWidth: number;
   imageHeight: number;
   signature: number[] | null;
+  /** Appearance tags (auto-detected from the still, then editable). */
+  attributes: PersonAttributes;
   status: "extracting" | "ready" | "no-face" | "missing-audio" | "too-large";
   id: string;
   title: string;
@@ -85,7 +95,11 @@ export default function AdminDashboardPage() {
     holdMs: 500,
     topK: 3,
     maxDistance: 1.2,
+    attributeWeight: 0.06,
   });
+
+  // Test-with-my-face detected appearance (smoothed), shown under the list.
+  const [testAttributes, setTestAttributes] = useState<PersonAttributes>({});
 
   const loadPack = useCallback(async () => {
     try {
@@ -107,6 +121,7 @@ export default function AdminDashboardPage() {
           holdMs: s.holdMs ?? 500,
           topK: s.topK ?? 3,
           maxDistance: s.maxDistance ?? 1.2,
+          attributeWeight: s.attributeWeight ?? 0.06,
         });
       }
     } catch {
@@ -131,21 +146,26 @@ export default function AdminDashboardPage() {
 
   /* ---------------- signature extraction ---------------- */
 
-  const extractSignature = useCallback(async (imageFile: File): Promise<number[] | null> => {
-    const face = new FaceService();
-    try {
-      await face.load({ preferGpu: true });
-      await face.setRunningMode("IMAGE");
-      const bitmap = await createImageBitmap(imageFile);
-      const vec = face.detectForImage(bitmap);
-      bitmap.close();
-      return vec;
-    } catch {
-      return null;
-    } finally {
-      face.close();
-    }
-  }, []);
+  const extractSignature = useCallback(
+    async (
+      imageFile: File,
+    ): Promise<{ vector: number[]; attributes: PersonAttributes } | null> => {
+      const face = new FaceService();
+      try {
+        await face.load({ preferGpu: true });
+        await face.setRunningMode("IMAGE");
+        const bitmap = await createImageBitmap(imageFile);
+        const read = face.detectFaceForImage(bitmap);
+        bitmap.close();
+        return read ? { vector: read.vector, attributes: read.attributes } : null;
+      } catch {
+        return null;
+      } finally {
+        face.close();
+      }
+    },
+    [],
+  );
 
   /* ---------------- drop handling ---------------- */
 
@@ -171,6 +191,7 @@ export default function AdminDashboardPage() {
           imageWidth: 0,
           imageHeight: 0,
           signature: null,
+          attributes: {},
           status: tooLarge ? "too-large" : audio ? "extracting" : "missing-audio",
           id: slugify(base),
           title: base.replace(/[-_]+/g, " "),
@@ -211,9 +232,9 @@ export default function AdminDashboardPage() {
         }
       }
 
-      // Extract signatures + durations.
+      // Extract signatures (+ auto appearance tags) + durations.
       for (const draft of newDrafts) {
-        const [signature, durationMs] = await Promise.all([
+        const [extracted, durationMs] = await Promise.all([
           draft.status === "extracting" || draft.status === "missing-audio"
             ? extractSignature(draft.image)
             : Promise.resolve(null),
@@ -232,14 +253,17 @@ export default function AdminDashboardPage() {
             d.key === draft.key
               ? {
                   ...d,
-                  signature,
+                  signature: extracted?.vector ?? null,
+                  // Auto-detected appearance pre-fills the tag form; the
+                  // admin can correct any field before uploading.
+                  attributes: extracted?.attributes ?? {},
                   audioDurationMs: durationMs,
                   status:
                     d.status === "too-large"
                       ? "too-large"
                       : !d.audio
                         ? "missing-audio"
-                        : signature
+                        : extracted
                           ? "ready"
                           : "no-face",
                 }
@@ -276,6 +300,9 @@ export default function AdminDashboardPage() {
           .split(",")
           .map((t) => t.trim())
           .filter(Boolean),
+        ...(Object.keys(draft.attributes).length > 0
+          ? { attributes: draft.attributes }
+          : {}),
         enabled: true,
         image: {
           src: draft.image.name,
@@ -339,6 +366,24 @@ export default function AdminDashboardPage() {
     [loadPack],
   );
 
+  /** Tag an existing meme's appearance without re-uploading (PATCH). */
+  const setMemeAttributes = useCallback(
+    async (id: string, attributes: PersonAttributes) => {
+      try {
+        const res = await fetch("/api/admin/pack", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, attributes }),
+        });
+        if (!res.ok) throw new Error("patch failed");
+        await loadPack();
+      } catch {
+        setError("Could not save appearance tags. Try again.");
+      }
+    },
+    [loadPack],
+  );
+
   const removeMeme = useCallback(
     async (id: string) => {
       try {
@@ -382,6 +427,7 @@ export default function AdminDashboardPage() {
     testFaceRef.current?.close();
     setTesting(false);
     setNearest([]);
+    setTestAttributes({});
   }, []);
 
   const startTesting = useCallback(async () => {
@@ -411,19 +457,27 @@ export default function AdminDashboardPage() {
     // whose distances drifted from the player.)
     const settings = resolveSettings(pack?.settings);
     let smoothed: ReturnType<typeof prepareVector> | null = null;
+    const attrHistory: PersonAttributes[] = [];
     const tick = () => {
       testRafRef.current = requestAnimationFrame(tick);
       const video = testVideoRef.current;
       const f = testFaceRef.current;
       if (!video || !f || video.readyState < 2) return;
-      const vec = f.detectForVideo(video, performance.now());
+      const faces = f.detectFacesForVideo(video, performance.now());
+      const vec = faces[0]?.vector ?? null;
+      if (faces[0]) {
+        attrHistory.push(faces[0].attributes);
+        if (attrHistory.length > 30) attrHistory.splice(0, attrHistory.length - 30);
+      }
       if (!vec || !pack) {
         setNearest([]);
         return;
       }
       const prepared = prepareVector(smoothed, vec, settings);
       smoothed = prepared;
-      const scored = rankMemes(prepared, pack.memes, settings)
+      const visitorAttrs = smoothAttributes(attrHistory);
+      setTestAttributes(visitorAttrs);
+      const scored = rankMemes(prepared, pack.memes, settings, undefined, visitorAttrs)
         .slice(0, 3)
         .map((s) => ({ id: s.meme.id, title: s.meme.title, distance: s.distance }));
       setNearest(scored);
@@ -627,6 +681,98 @@ export default function AdminDashboardPage() {
                       Discard
                     </button>
                   </div>
+                  {/* Person attributes: auto-detected from the still above;
+                      correct anything here — mismatched tags only nudge the
+                      matcher (soft penalty), they never block a match. */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))",
+                      gap: 8,
+                    }}
+                  >
+                    <label>
+                      Skin tone
+                      <select
+                        value={draft.attributes.skinTone ?? ""}
+                        onChange={(e) =>
+                          updateDraft(draft.key, {
+                            attributes: {
+                              ...draft.attributes,
+                              skinTone: (e.target.value || undefined) as
+                                | PersonAttributes["skinTone"]
+                                | undefined,
+                            },
+                          })
+                        }
+                        style={inputStyle}
+                      >
+                        <option value="">— not tagged —</option>
+                        {SKIN_TONES.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Hairstyle
+                      <select
+                        value={draft.attributes.hairStyle ?? ""}
+                        onChange={(e) =>
+                          updateDraft(draft.key, {
+                            attributes: {
+                              ...draft.attributes,
+                              hairStyle: (e.target.value || undefined) as
+                                | PersonAttributes["hairStyle"]
+                                | undefined,
+                            },
+                          })
+                        }
+                        style={inputStyle}
+                      >
+                        <option value="">— not tagged —</option>
+                        {HAIR_STYLES.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {(["beard", "mustache", "glasses"] as const).map((key) => (
+                      <label key={key}>
+                        {ATTRIBUTE_LABELS[key]}
+                        <select
+                          value={
+                            draft.attributes[key] === undefined
+                              ? ""
+                              : draft.attributes[key]
+                                ? "yes"
+                                : "no"
+                          }
+                          onChange={(e) =>
+                            updateDraft(draft.key, {
+                              attributes: {
+                                ...draft.attributes,
+                                [key]:
+                                  e.target.value === ""
+                                    ? undefined
+                                    : e.target.value === "yes",
+                              },
+                            })
+                          }
+                          style={inputStyle}
+                        >
+                          <option value="">— not tagged —</option>
+                          <option value="yes">yes</option>
+                          <option value="no">no</option>
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                  <p style={{ margin: 0, fontSize: 12, color: "#e0b44c" }}>
+                    Detected: {describeAttributes(draft.attributes)}
+                  </p>
                   {draft.signature ? (
                     <p style={{ margin: 0, fontSize: 13, color: "#e0b44c" }}>
                       Signature: {draft.signature.map((v) => v.toFixed(2)).join(", ")}
@@ -669,6 +815,83 @@ export default function AdminDashboardPage() {
                 {meme.year ? ` (${meme.year})` : ""} · <em>“{meme.caption}”</em>
                 <div style={{ fontSize: 13, color: meme.enabled ? "#e0b44c" : "#ffb4a2" }}>
                   {meme.enabled ? "Enabled" : "Disabled"} · {meme.id}
+                </div>
+                <div style={{ fontSize: 12, color: "#e0b44c", marginTop: 2 }}>
+                  Appearance:{" "}
+                  {meme.attributes && Object.keys(meme.attributes).length > 0
+                    ? describeAttributes(meme.attributes)
+                    : "not tagged"}
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                  <label style={{ fontSize: 12 }}>
+                    Skin{" "}
+                    <select
+                      value={meme.attributes?.skinTone ?? ""}
+                      onChange={(e) =>
+                        void setMemeAttributes(meme.id, {
+                          skinTone: (e.target.value || undefined) as
+                            | PersonAttributes["skinTone"]
+                            | undefined,
+                        })
+                      }
+                      style={miniSelect}
+                    >
+                      <option value="">—</option>
+                      {SKIN_TONES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label style={{ fontSize: 12 }}>
+                    Hair{" "}
+                    <select
+                      value={meme.attributes?.hairStyle ?? ""}
+                      onChange={(e) =>
+                        void setMemeAttributes(meme.id, {
+                          hairStyle: (e.target.value || undefined) as
+                            | PersonAttributes["hairStyle"]
+                            | undefined,
+                        })
+                      }
+                      style={miniSelect}
+                    >
+                      <option value="">—</option>
+                      {HAIR_STYLES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {(["beard", "mustache", "glasses"] as const).map((key) => (
+                    <label key={key} style={{ fontSize: 12 }}>
+                      {ATTRIBUTE_LABELS[key].toLowerCase()}{" "}
+                      <select
+                        value={
+                          meme.attributes?.[key] === undefined
+                            ? ""
+                            : meme.attributes[key]
+                              ? "yes"
+                              : "no"
+                        }
+                        onChange={(e) =>
+                          void setMemeAttributes(meme.id, {
+                            [key]:
+                              e.target.value === ""
+                                ? undefined
+                                : e.target.value === "yes",
+                          })
+                        }
+                        style={miniSelect}
+                      >
+                        <option value="">—</option>
+                        <option value="yes">yes</option>
+                        <option value="no">no</option>
+                      </select>
+                    </label>
+                  ))}
                 </div>
               </div>
               <div style={{ display: "flex", gap: 8 }}>
@@ -728,14 +951,19 @@ export default function AdminDashboardPage() {
           }}
         />
         {testing ? (
-          <ol aria-live="polite">
-            {nearest.length === 0 ? <li>No face detected — look at the camera.</li> : null}
-            {nearest.map((n, i) => (
-              <li key={n.id}>
-                #{i + 1} {n.title} ({n.id}) — distance {n.distance.toFixed(3)}
-              </li>
-            ))}
-          </ol>
+          <>
+            <p aria-live="polite" style={{ margin: "0 0 6px", color: "#e0b44c" }}>
+              Detected: {describeAttributes(testAttributes)}
+            </p>
+            <ol aria-live="polite">
+              {nearest.length === 0 ? <li>No face detected — look at the camera.</li> : null}
+              {nearest.map((n, i) => (
+                <li key={n.id}>
+                  #{i + 1} {n.title} ({n.id}) — distance {n.distance.toFixed(3)}
+                </li>
+              ))}
+            </ol>
+          </>
         ) : null}
       </section>
 
@@ -782,6 +1010,14 @@ export default function AdminDashboardPage() {
             step={0.05}
             value={tuning.maxDistance}
             onChange={(v) => setTuning((t) => ({ ...t, maxDistance: v }))}
+          />
+          <Slider
+            label={`Appearance weight (${tuning.attributeWeight.toFixed(2)}) — skin tone / beard / mustache / glasses / hair`}
+            min={0}
+            max={0.5}
+            step={0.01}
+            value={tuning.attributeWeight}
+            onChange={(v) => setTuning((t) => ({ ...t, attributeWeight: Number(v.toFixed(2)) }))}
           />
         </div>
         <button
@@ -837,6 +1073,17 @@ const cardStyle: React.CSSProperties = {
   borderRadius: 14,
   padding: 18,
   marginBottom: 16,
+};
+
+/** Compact select for per-meme attribute tags in the pack list. */
+const miniSelect: React.CSSProperties = {
+  marginLeft: 4,
+  padding: "2px 4px",
+  borderRadius: 6,
+  border: "1px solid #e0b44c",
+  background: "#0e3b2e",
+  color: "#fff7e0",
+  fontSize: 12,
 };
 
 const inputStyle: React.CSSProperties = {

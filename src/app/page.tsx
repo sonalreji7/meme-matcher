@@ -207,6 +207,7 @@ export default function HomePage() {
           vector={player.liveVector}
           nearest={player.nearestDebug}
           holdProgress={player.holdProgress}
+          attributes={player.liveAttributes}
         />
       ) : null}
     </main>

@@ -32,9 +32,14 @@ export interface LoadedPack {
 }
 
 export interface PackClientOptions {
-  /** Override the pack JSON URL. Default "/packs/sample/pack.json" via API; see loadPack. */
+  /** Override the pack JSON URL. Default "/api/pack"; see loadPack. */
   packUrl?: string;
-  /** Base used to resolve relative media srcs. Default "/packs/<packId>/". */
+  /**
+   * Base used to resolve relative media srcs. Default "/api/media/<packId>/"
+   * — the fs driver's media route (dashboard uploads live in data/packs/,
+   * never in public/). The blob driver (Release 2) returns absolute https
+   * URLs, which resolveMediaUrl passes through untouched.
+   */
   mediaBase?: string;
   fetchFn?: typeof fetch;
 }
@@ -93,7 +98,7 @@ export async function loadPack(options: PackClientOptions = {}): Promise<LoadedP
     throw new PackClientError("invalid", "The meme library is invalid. Press Retry.", err);
   }
 
-  const mediaBase = options.mediaBase ?? `/packs/${pack.packId}/`;
+  const mediaBase = options.mediaBase ?? `/api/media/${encodeURIComponent(pack.packId)}/`;
   return {
     pack,
     settings: resolveSettings(pack.settings),

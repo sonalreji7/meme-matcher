@@ -1,21 +1,27 @@
 /**
  * Meme Matcher service worker (PROJECT.md §14 Step 14).
  * Hand-written, no dependency. Strategy:
- *  - Precaches the app shell, fonts, MediaPipe assets and the sample pack
- *    at install (cache-first for versioned/static assets).
+ *  - Precaches the app shell, fonts and MediaPipe assets at install.
  *  - /api/pack: stale-while-revalidate (instant offline, fresh in bg).
- *  - Meme media (/api/media/*, /packs/*): cache-first.
- *  - Navigations: network-first, falling back to the cached shell, so a
- *    hard reload offline still reaches the player (index).
- * Cache version is bumped by the build id injected at registration
- * time (see ServiceWorkerRegister: ?v=<buildId> → cache name suffix).
- * MediaPipe wasm/model URLs are added at first successful load by the
- * registration code posting them, and precached opportunistically.
+ *  - Meme media (/api/media/* and *.public.blob.vercel-storage.com):
+ *    cache-first — immutable per pack bump.
+ *  - Navigations + app JS: network-first, falling back to the cached
+ *    shell, so a hard reload offline still reaches the player (index)
+ *    AND a fixed bundle can never be masked by a stale cache-first hit.
+ *    (The old "cache-first on /_next/static/" shipped a broken bundle
+ *    forever: reloads kept serving pre-fix JS. Dev in particular must
+ *    always see current code.)
+ *  - Cache version is bumped by the build id injected at registration
+ *    time (see ServiceWorkerRegister: ?v=<buildId> → cache name suffix).
+ *    SW_VERSION below is ALSO bumped by hand whenever the caching
+ *    strategy changes, so existing installs purge on next load.
+ *  - MediaPipe wasm/model URLs are precached at install.
  */
 
+const SW_VERSION = "v4";
 const CACHE_PREFIX = "meme-matcher-";
 const params = new URL(self.location.href).searchParams;
-const VERSION = params.get("v") || "dev";
+const VERSION = `${SW_VERSION}-${params.get("v") || "dev"}`;
 const STATIC_CACHE = `${CACHE_PREFIX}static-${VERSION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-${VERSION}`;
 
@@ -27,7 +33,9 @@ const PRECACHE_URLS = [
   "/mediapipe/wasm/vision_wasm_internal.wasm",
   "/mediapipe/wasm/vision_wasm_module_internal.js",
   "/mediapipe/wasm/vision_wasm_module_internal.wasm",
-  "/packs/sample/pack.json",
+  // Pack JSON itself comes from /api/pack (stale-while-revalidate below).
+  // Media precaching happens at runtime: the player prefetches clip URLs,
+  // and this worker caches them cache-first on the way through.
 ];
 
 self.addEventListener("install", (event) => {
@@ -55,7 +63,25 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-/** Cache-first with background refresh for static-ish assets. */
+/**
+ * App code (JS chunks, fonts, manifest): network-first so a deployed fix
+ * reaches the stall on the next reload; cache is the offline fallback.
+ * (Cache-first here is the bug that kept serving the pre-fix bundle.)
+ */
+async function networkFirst(request) {
+  const cache = await caches.open(STATIC_CACHE);
+  try {
+    const response = await fetch(request);
+    if (response && response.ok) cache.put(request, response.clone());
+    return response;
+  } catch {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    throw new Error("offline and not cached");
+  }
+}
+
+/** Cache-first for truly immutable bytes (MediaPipe, meme media). */
 async function cacheFirst(request) {
   const cache = await caches.open(STATIC_CACHE);
   const cached = await cache.match(request);
@@ -104,6 +130,9 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   const sameOrigin = url.origin === self.location.origin;
+  const isBlobMedia =
+    url.hostname.endsWith(".public.blob.vercel-storage.com") ||
+    url.hostname === "public.blob.vercel-storage.com";
 
   // Navigations (SPA shell).
   if (request.mode === "navigate") {
@@ -111,7 +140,15 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (!sameOrigin) return; // let the network handle cross-origin
+  // Vercel Blob meme media is cross-origin but content-addressed by stable
+  // pathname; cache it like /api/media so a packed visitor can replay
+  // offline after the first load.
+  if (isBlobMedia) {
+    event.respondWith(cacheFirst(request));
+    return;
+  }
+
+  if (!sameOrigin) return; // let the network handle other cross-origin
 
   const path = url.pathname;
 
@@ -124,19 +161,28 @@ self.addEventListener("fetch", (event) => {
   // Admin APIs must always hit the network (auth + writes).
   if (path.startsWith("/api/admin")) return;
 
-  // Model + wasm + fonts + bundled assets: cache-first (immutable-ish).
+  // App code: NETWORK-first (see networkFirst) — never mask a fix.
+  // Legacy /packs/* (pre-/api/media dev builds) likewise network-first:
+  // cache-first would keep serving stale bytes for paths that changed.
   if (
-    path.startsWith("/mediapipe/") ||
     path.startsWith("/_next/static/") ||
     path.startsWith("/packs/") ||
     path.endsWith(".woff2") ||
     path === "/manifest.webmanifest"
   ) {
+    event.respondWith(networkFirst(request));
+    return;
+  }
+
+  // MediaPipe model + wasm: immutable, self-hosted — cache-first.
+  if (path.startsWith("/mediapipe/")) {
     event.respondWith(cacheFirst(request));
     return;
   }
 
-  // Meme media via the fs driver: cache-first (immutable per pack bump).
+  // Meme media via the fs driver route: cache-first (immutable per pack
+  // bump — filenames are content-stable per meme id; the fps media route
+  // sends Cache-Control: immutable).
   if (path.startsWith("/api/media/")) {
     event.respondWith(cacheFirst(request));
   }

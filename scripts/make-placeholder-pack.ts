@@ -196,11 +196,10 @@ function makeWavBeep(freqHz: number, durationMs = 600, sampleRate = 22050): Buff
 
 function main(): void {
   mkdirSync(outDir, { recursive: true });
-  // Dev convenience (Step 8): also copy media into public/packs/sample/ so
-  // /packs/sample/<file> resolves before /api/media exists (Step 10 replaces
-  // this with proper fs-driver serving; public/ is gitignored media).
-  const publicOut = join(root, "public", "packs", "sample");
-  mkdirSync(publicOut, { recursive: true });
+  // Media is served by GET /api/media/<packId>/<file> from data/packs/
+  // (the fs driver) — the player resolves srcs against that route, so
+  // there is no public/ copy to keep in sync. (Older builds copied to
+  // public/packs/sample/ for static dev serving; that path is dead.)
   const memes = MEMES.map((m) => {
     const imageSrc = `${m.id}.png`;
     const audioSrc = `${m.id}.wav`;
@@ -208,8 +207,6 @@ function main(): void {
     const wav = makeWavBeep(m.freq);
     writeFileSync(join(outDir, imageSrc), png);
     writeFileSync(join(outDir, audioSrc), wav);
-    writeFileSync(join(publicOut, imageSrc), png);
-    writeFileSync(join(publicOut, audioSrc), wav);
     return {
       id: m.id,
       title: m.title,
