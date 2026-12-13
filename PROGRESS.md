@@ -254,3 +254,17 @@ Source of truth with `project.md`. Append 3–6 lines after each step (PROJECT �
 - `process_mp4s.py` left uncommitted (one-off media prep helper).
 - Next: owner creates Vercel project + Blob store, sets env, runs
   `npx tsx scripts/migrate-pack-to-blob.ts --dry-run` then real migration.
+
+### 2026-12-13 — Release 2 live on Vercel (Step 19 complete)
+
+- Vercel project imported; first Blob store was created **private** (media
+  `put()` rejected) — deleted, replaced with **public** store
+  `meme-matcher-media` (sin1, `*.public.blob.vercel-storage.com`).
+- Pack migrated: all 23 memes + `pack.json` in Blob with absolute public
+  URLs; `STORAGE_DRIVER=blob` set for Production + Preview;
+  `ADMIN_PASSWORD`/`SESSION_SECRET` set. Deployed `3e40477` via push to main.
+- `@vercel/blob` upgraded 0.27.0 → 2.9.0 (OIDC-capable); 111 tests green.
+- Verified live: https://meme-matcher-pink.vercel.app — `/api/pack` returns
+  23 memes from Blob, media loads. Camera flow to be spot-checked on a phone.
+- Next (optional): credits/takedown page (Step 22), device matrix (Step 23),
+  share/QR (Step 20, still parked). `process_mp4s.py` still uncommitted.
