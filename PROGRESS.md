@@ -277,3 +277,12 @@ Source of truth with `project.md`. Append 3–6 lines after each step (PROJECT �
   1.4.0 in lockfile); deployed `b15a481`; all 5 URLs now return 200.
 - Note: `scripts/fetch-mediapipe.mjs` header still says gitignored — stale
   comment only; assets are now tracked on purpose for Vercel deploys.
+
+### 2026-12-13 (later) — fix: phone UI layout (0c2a8ef, live)
+
+- Landscape phones overflowed ~129px (scroll mid-game, mute off-screen);
+  portrait panels had dead space. Player screen now height-locked
+  (100dvh, overflow hidden): portrait panels flex-share stage height;
+  short-landscape caps panel height, footer becomes one compact row.
+- Verified headless at 390x844 / 360x740 / 844x390: zero overflow both
+  axes. Live CSS confirmed serving the new rules. 111 tests still green.
