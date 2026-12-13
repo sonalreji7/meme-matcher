@@ -242,3 +242,15 @@ Source of truth with `project.md`. Append 3–6 lines after each step (PROJECT �
   `--dry-run`) plus `docs/vercel-deploy.md`. Actual Vercel project/Blob store
   creation and pack migration still require the owner's Vercel account/token.
 - Step 20 (share card + QR) remains parked as the last optional on/off extra.
+
+### 2026-12-13 — batch verified and committed (10e2f8a)
+
+- Installed `@vercel/blob@0.27.0`; fixed SDK mismatches in blob-driver:
+  `put()` body wrapped in `Blob`, `access: "public"` only (pack.json has
+  no secrets), dropped unsupported `allowOverwrite`.
+- Fixed `csp.test.ts` bare-wildcard assertion (matched the scoped host).
+- Gates green: typecheck, lint, 111 unit tests, validate-pack (23 memes,
+  1 near-duplicate warning "23"/"26"), build. E2E not re-run this pass.
+- `process_mp4s.py` left uncommitted (one-off media prep helper).
+- Next: owner creates Vercel project + Blob store, sets env, runs
+  `npx tsx scripts/migrate-pack-to-blob.ts --dry-run` then real migration.
