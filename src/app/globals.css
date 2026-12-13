@@ -414,16 +414,104 @@ h3 {
   cursor: pointer;
 }
 
-/* Portrait phones: stacked (§10). */
+/* Portrait phones: stacked (§10). Panels share the screen height between
+   the stage top and the footer instead of fixed 34dvh minimums, so the
+   camera + meme + controls fit one screen with no scrolling. */
 @media (orientation: portrait) {
+  .screen-player {
+    height: 100dvh;
+    overflow: hidden;
+    gap: 10px;
+    padding: clamp(10px, 3vw, 20px);
+  }
   .player-stage {
     flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
   }
   .video-panel,
   .reveal-panel,
   .reveal-placeholder {
     aspect-ratio: auto;
-    min-height: 34dvh;
+    flex: 1;
+    min-height: 0;
+  }
+  .video-panel .camera-video {
+    position: absolute;
+    inset: 0;
+  }
+  .player-footer {
+    flex: none;
+    gap: 4px;
+  }
+  .status-line {
+    font-size: clamp(22px, 6vw, 32px);
+  }
+  .hint-line {
+    font-size: clamp(13px, 3.6vw, 17px);
+  }
+  .mute-button {
+    padding: 9px 20px;
+  }
+}
+
+/* Landscape phones (short height): side-by-side panels capped by height,
+   footer becomes one compact row so nothing scrolls off-screen. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .screen-player {
+    height: 100dvh;
+    overflow: hidden;
+    gap: 8px;
+    padding: clamp(8px, 2vh, 16px) clamp(10px, 3vw, 24px);
+  }
+  .player-stage {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+  }
+  .video-panel,
+  .reveal-panel,
+  .reveal-placeholder {
+    aspect-ratio: auto;
+    height: 100%;
+  }
+  .reveal-image {
+    max-height: 52%;
+  }
+  .reveal-title {
+    font-size: clamp(18px, 4.5vh, 28px);
+    margin: 4px 0 0;
+  }
+  .reveal-film {
+    font-size: clamp(12px, 3vh, 16px);
+  }
+  .reveal-caption {
+    font-size: clamp(13px, 3.2vh, 18px);
+    margin: 3px 0 0;
+  }
+  .reveal-match {
+    font-size: clamp(14px, 3.4vh, 20px);
+    margin: 3px 0 0;
+  }
+  .player-footer {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex: none;
+    gap: 10px;
+  }
+  .status-line {
+    font-size: clamp(18px, 5vh, 28px);
+    text-align: left;
+  }
+  .hint-line {
+    font-size: clamp(12px, 3vh, 16px);
+    text-align: left;
+  }
+  .mute-button {
+    flex: none;
+    padding: 8px 18px;
   }
 }
 
