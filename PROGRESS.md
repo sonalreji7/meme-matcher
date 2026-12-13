@@ -268,3 +268,12 @@ Source of truth with `project.md`. Append 3–6 lines after each step (PROJECT �
   23 memes from Blob, media loads. Camera flow to be spot-checked on a phone.
 - Next (optional): credits/takedown page (Step 22), device matrix (Step 23),
   share/QR (Step 20, still parked). `process_mp4s.py` still uncommitted.
+
+### 2026-12-13 (later) — fix: MediaPipe assets 404 on Vercel
+
+- `public/mediapipe/` was gitignored (local fetch artifact), so Git deploys
+  shipped without wasm/model → "Face reader didn't load" on the live site.
+- Force-committed the 5 assets (33 MB, pinned by @mediapipe/tasks-vision
+  1.4.0 in lockfile); deployed `b15a481`; all 5 URLs now return 200.
+- Note: `scripts/fetch-mediapipe.mjs` header still says gitignored — stale
+  comment only; assets are now tracked on purpose for Vercel deploys.
